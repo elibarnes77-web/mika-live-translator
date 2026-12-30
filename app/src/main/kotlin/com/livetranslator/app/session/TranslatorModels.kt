@@ -5,7 +5,6 @@ import com.livetranslator.app.domain.ConversationTurn
 import com.livetranslator.app.domain.LanguagePair
 import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.domain.Languages
-import com.livetranslator.app.domain.VoiceChoice
 
 enum class SessionPhase {
     IDLE,
@@ -45,7 +44,6 @@ data class TranslatorUiState(
     val lines: List<ConversationLine> = emptyList(),
     val detectedLanguageLabel: String = "Auto",
     val theirOverride: AppLanguage? = null,
-    val voiceChoice: VoiceChoice = VoiceChoice.MIKA,
     val mikaReady: Boolean = false,
-    val voiceNote: String = "Mika's voice is not ready. Using the phone voice.",
+    val voiceNote: String = "Mika's voice is starting.",
 )

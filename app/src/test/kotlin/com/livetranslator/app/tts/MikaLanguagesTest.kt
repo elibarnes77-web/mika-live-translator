@@ -1,6 +1,5 @@
 package com.livetranslator.app.tts
 
-import com.livetranslator.app.domain.VoiceChoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,26 +7,24 @@ import org.junit.Test
 
 class MikaLanguagesTest {
     @Test
-    fun mikaSpeaksEnglishOnly() {
+    fun mikaSpeaksSupportedLanguages() {
         assertTrue(MikaLanguages.supports("en"))
         assertTrue(MikaLanguages.supports("en-US"))
-        assertFalse(MikaLanguages.supports("es"))
-        assertFalse(MikaLanguages.supports("fr-FR"))
+        assertTrue(MikaLanguages.supports("es"))
+        assertTrue(MikaLanguages.supports("fr-FR"))
+        assertTrue(MikaLanguages.supports("ja"))
+        assertTrue(MikaLanguages.supports("zh"))
+        assertTrue(MikaLanguages.supports("ru"))
         assertFalse(MikaLanguages.supports("ln"))
+        assertFalse(MikaLanguages.supports("gl"))
     }
 
     @Test
-    fun defaultVoiceIsMika() {
-        assertEquals(VoiceChoice.MIKA, VoiceChoice.entries.first())
-        assertTrue(VoiceChoice.MIKA.usesMika)
-        assertTrue(VoiceChoice.MIKA_SOFT.usesMika)
-        assertFalse(VoiceChoice.SYSTEM.usesMika)
-    }
-
-    @Test
-    fun noteExplainsEnglishAndFallback() {
-        assertEquals("Mika speaks English. Other languages use the phone voice.", MikaLanguages.note(true, true))
-        assertEquals("Mika's voice is not ready. Using the phone voice.", MikaLanguages.note(true, false))
-        assertEquals("Using the phone voice.", MikaLanguages.note(false, true))
+    fun noteExplainsMikaAndFallback() {
+        assertEquals(
+            "Mika speaks every language. The phone voice is used only if her voice cannot start.",
+            MikaLanguages.note(true),
+        )
+        assertEquals("Mika's voice is starting.", MikaLanguages.note(false))
     }
 }

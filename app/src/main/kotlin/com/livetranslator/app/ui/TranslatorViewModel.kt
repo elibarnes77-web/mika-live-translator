@@ -8,7 +8,6 @@ import com.livetranslator.app.session.ConversationLine
 import kotlinx.coroutines.launch
 import com.livetranslator.app.LiveTranslatorApp
 import com.livetranslator.app.domain.AppLanguage
-import com.livetranslator.app.domain.VoiceChoice
 import com.livetranslator.app.domain.LanguageOfflineStatus
 import com.livetranslator.app.offline.OfflinePackManager
 import com.livetranslator.app.session.TranslatorUiState
@@ -70,10 +69,6 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setTheirOverride(language: AppLanguage?) {
         session.setTheirOverride(language)
-    }
-
-    fun setVoiceChoice(choice: VoiceChoice) {
-        session.setVoiceChoice(choice)
     }
 
     fun cycleMode() = session.cycleMode()

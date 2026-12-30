@@ -25,13 +25,9 @@ class MikaSpeaker(context: Context) {
     var lastError: String? = null
         private set
 
-    fun prepare(voiceDir: File, nativeLib: File): Boolean {
+    fun prepare(voiceDir: File): Boolean {
         return try {
-            val cpp = File(nativeLib.parentFile, "libc++_shared.so")
-            if (cpp.isFile) {
-                runCatching { System.load(cpp.absolutePath) }
-            }
-            LocalSynth.loadNative(nativeLib.absolutePath)
+            LocalSynth.loadNative()
             synchronized(lock) {
                 if (synth == null) synth = LocalSynth(voiceDir)
             }
@@ -48,7 +44,7 @@ class MikaSpeaker(context: Context) {
 
     suspend fun speak(
         text: String,
-        jasmine: Boolean,
+        languageTag: String,
         attributes: AudioAttributes,
         voiceCallVolume: Boolean,
     ): SpeakResult = withContext(Dispatchers.IO) {
@@ -70,7 +66,7 @@ class MikaSpeaker(context: Context) {
             isPlaying = true
             engine.beginReading()
             var writtenBytes = 0
-            engine.generate(text, jasmine, 1f, 1f, object : LocalSynth.Sink {
+            engine.generate(text, languageTag, 1f, 1f, object : LocalSynth.Sink {
                 override fun active(): Boolean = token == generation.get()
                 override fun write(pcm: ByteArray): Boolean {
                     if (!active()) return false

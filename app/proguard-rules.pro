@@ -9,6 +9,6 @@
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
 
-# Mika's voice is imported at runtime. JNI looks up this exact class name.
+# Mika's voice is packaged in the APK. JNI looks up this exact class name.
 -keep class io.lumavoice.soft.Speech { *; }
 -keep class io.lumavoice.soft.** { *; }

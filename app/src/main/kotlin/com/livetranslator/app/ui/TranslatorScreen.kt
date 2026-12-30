@@ -73,7 +73,6 @@ import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.domain.AudioMode
 import com.livetranslator.app.domain.ConversationTurn
 import com.livetranslator.app.domain.Languages
-import com.livetranslator.app.domain.VoiceChoice
 import com.livetranslator.app.session.ConversationLine
 import com.livetranslator.app.session.SessionPhase
 import com.livetranslator.app.session.TranslatorUiState
@@ -92,7 +91,6 @@ fun TranslatorScreen(
     onStartStop: () -> Unit,
     onPickMine: (AppLanguage) -> Unit,
     onPickTheir: (AppLanguage?) -> Unit,
-    onPickVoice: (VoiceChoice) -> Unit,
     onCycleMode: () -> Unit,
     onTestVoice: () -> Unit,
     onFixVoice: () -> Unit,
@@ -147,7 +145,6 @@ fun TranslatorScreen(
                 menuOpen = menuOpen,
                 onMenu = { menuOpen = true },
                 onDismissMenu = { menuOpen = false },
-                voiceChoice = state.voiceChoice,
                 voiceNote = state.voiceNote,
                 onTestVoice = {
                     menuOpen = false
@@ -156,10 +153,6 @@ fun TranslatorScreen(
                 onOffline = {
                     menuOpen = false
                     onOffline()
-                },
-                onPickVoice = {
-                    menuOpen = false
-                    onPickVoice(it)
                 },
             )
             Spacer(Modifier.height(8.dp))
@@ -273,11 +266,9 @@ private fun Header(
     menuOpen: Boolean,
     onMenu: () -> Unit,
     onDismissMenu: () -> Unit,
-    voiceChoice: VoiceChoice,
     voiceNote: String,
     onTestVoice: () -> Unit,
     onOffline: () -> Unit,
-    onPickVoice: (VoiceChoice) -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -316,12 +307,6 @@ private fun Header(
             DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
                 DropdownMenuItem(text = { Text("Test voice") }, onClick = onTestVoice)
                 DropdownMenuItem(text = { Text("Offline languages") }, onClick = onOffline)
-                VoiceChoice.entries.forEach { choice ->
-                    DropdownMenuItem(
-                        text = { Text(if (choice == voiceChoice) "Voice: ${choice.label} ✓" else "Voice: ${choice.label}") },
-                        onClick = { onPickVoice(choice) },
-                    )
-                }
                 DropdownMenuItem(
                     text = { Text(voiceNote, fontSize = 12.sp) },
                     onClick = onDismissMenu,
@@ -661,7 +646,6 @@ private fun IdlePreview() {
             onStartStop = {},
             onPickMine = {},
             onPickTheir = {},
-            onPickVoice = {},
             onCycleMode = {},
             onTestVoice = {},
             onFixVoice = {},
@@ -694,7 +678,6 @@ private fun ConversationPreview() {
             onStartStop = {},
             onPickMine = {},
             onPickTheir = {},
-            onPickVoice = {},
             onCycleMode = {},
             onTestVoice = {},
             onFixVoice = {},
@@ -713,15 +696,13 @@ private fun TheirOverridePreview() {
         TranslatorScreen(
             state = TranslatorUiState(
                 theirOverride = Languages.byCode("fr"),
-                voiceChoice = VoiceChoice.MIKA,
                 mikaReady = true,
-                voiceNote = "Mika speaks English. Other languages use the phone voice.",
+                voiceNote = "Mika speaks every language. The phone voice is used only if her voice cannot start.",
                 detectedLanguageLabel = "Auto · Español",
             ),
             onStartStop = {},
             onPickMine = {},
             onPickTheir = {},
-            onPickVoice = {},
             onCycleMode = {},
             onTestVoice = {},
             onFixVoice = {},

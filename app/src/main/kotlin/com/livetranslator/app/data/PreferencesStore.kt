@@ -5,7 +5,6 @@ import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.domain.AudioMode
 import com.livetranslator.app.domain.LanguagePair
 import com.livetranslator.app.domain.Languages
-import com.livetranslator.app.domain.VoiceChoice
 
 class PreferencesStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -49,22 +48,12 @@ class PreferencesStore(context: Context) {
         prefs.edit().putString(KEY_THEIR_OVERRIDE, language?.code ?: AUTO).apply()
     }
 
-    fun loadVoiceChoice(): VoiceChoice {
-        val raw = prefs.getString(KEY_VOICE, VoiceChoice.MIKA.name) ?: VoiceChoice.MIKA.name
-        return runCatching { VoiceChoice.valueOf(raw) }.getOrDefault(VoiceChoice.MIKA)
-    }
-
-    fun saveVoiceChoice(choice: VoiceChoice) {
-        prefs.edit().putString(KEY_VOICE, choice.name).apply()
-    }
-
     companion object {
         private const val PREFS = "live_translator"
         private const val KEY_MINE = "mine"
         private const val KEY_THEIRS = "theirs"
         private const val KEY_MODE = "mode"
         private const val KEY_THEIR_OVERRIDE = "their_override"
-        private const val KEY_VOICE = "voice"
         private const val AUTO = "auto"
     }
 }

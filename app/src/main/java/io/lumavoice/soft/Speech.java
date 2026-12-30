@@ -17,14 +17,17 @@ final class Speech implements AutoCloseable {
     private static final Pattern CLEAN = Pattern.compile("[^\\p{L}\\p{M}\\p{N}\\s;:,.!?…—'\"()$€£%/&@+\\-=#]");
     private final OrtEnvironment env;
     private final OrtSession session;
-    private final FloatBuffer lumaStyles,jasmineStyles;
+    private final FloatBuffer jasmineStyles;
     private static native boolean init(String path);
     private static native String convert(String phrase);
+    static native boolean setVoice(String name);
+    static native String phonemeTokens(String phrase, int mode);
     private static boolean nativeLoaded;
-    /** Load the imported phonemizer. JNI requires this class name. */
-    static synchronized void loadNative(String absolutePath) {
+    /** Load the packaged phonemizer. JNI requires this class name. */
+    static synchronized void loadNative() {
         if (nativeLoaded) return;
-        System.load(absolutePath);
+        System.loadLibrary("luma");
+        System.loadLibrary("mikaphoneme");
         nativeLoaded = true;
     }
     interface Sink {
@@ -37,8 +40,9 @@ final class Speech implements AutoCloseable {
         return ByteBuffer.wrap(voice).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
     }
     Speech(File dir) throws Exception {
-        if (!init(dir.getAbsolutePath())) throw new IOException("English pronunciation data could not be loaded.");
-        lumaStyles=table(dir,"luma.bin");
+        if (!init(dir.getAbsolutePath())) throw new IOException("Pronunciation data could not be loaded.");
+        JapaneseReadings.load(new File(dir,"kanji_readings.tsv"));
+        MandarinPhonemes.load(new File(dir,"mandarin_phonemes.tsv"));
         jasmineStyles=table(dir,"jasmine.bin");
         env=OrtEnvironment.getEnvironment();
         try(OrtSession.SessionOptions opts = new OrtSession.SessionOptions()){
@@ -61,27 +65,45 @@ final class Speech implements AutoCloseable {
                 .replaceAll("(?i)\\b(Mr|Mrs|Ms|Dr|Prof|St)\\.(?=\\s+\\p{Lu})","$1"))
                 .replaceAll(" ").replaceAll("[\\t\\r ]+"," ").trim();
     }
-    private static void appendPhrase(StringBuilder out,String raw) throws IOException {
+    private void appendPhrase(StringBuilder out,String raw,String language) throws IOException {
         String s=raw.trim();
         if (s.isEmpty()) return;
         if (raw.startsWith(" ") && out.length()>0) out.append(' ');
-        String ipa=convert(s);
+        String ipa=PhonemeNormalizer.normalize(phonemize(s, language));
         if (ipa==null) throw new IOException("Unable to read the text.");
-        for(int i=0;i<ipa.length();i++) {
-            char ch=ipa.charAt(i);
-            if (VOCAB.indexOf(ch)>0) out.append(ch);
-        }
+        out.append(ipa);
     }
-    static String phonemes(String s) throws IOException {
+    String phonemes(String s, String language) throws IOException {
         StringBuilder out=new StringBuilder();
         Matcher m=PUNCT.matcher(s);
         int pos=0;
         while(m.find()){
-            appendPhrase(out,s.substring(pos,m.start()));
+            appendPhrase(out,s.substring(pos,m.start()), language);
             out.append(m.group()); pos=m.end();
         }
-        appendPhrase(out,s.substring(pos));
+        appendPhrase(out,s.substring(pos), language);
         return out.toString().replaceAll(" +"," ").trim();
+    }
+    private String phonemize(String text, String language) throws IOException {
+        String code=VoiceLanguages.normalize(language);
+        String voice=VoiceLanguages.espeakVoice(code);
+        if (voice==null) throw new IOException("No pronunciation voice for "+code+".");
+        if (!setVoice(voice)) throw new IOException("Could not switch pronunciation to "+voice+".");
+        if ("en".equals(code)) {
+            String ipa=convert(text);
+            if (ipa==null) throw new IOException("Unable to read the text.");
+            return ipa;
+        }
+        if ("ja".equals(code)) text=JapaneseReadings.toHiragana(text);
+        if ("zh".equals(code)) {
+            String tokens=phonemeTokens(text, 0);
+            if (tokens==null) throw new IOException("Unable to read the text.");
+            return MandarinPhonemes.fromMnemonics(tokens);
+        }
+        String ipa=convert(text);
+        if (ipa==null) throw new IOException("Unable to read the text.");
+        if ("yue".equals(code)) return ipa.replaceAll("[0-9]", "");
+        return ipa;
     }
     private float[] generate(String ipa,float speed,FloatBuffer styles) throws Exception {
         int n=ipa.length();
@@ -222,9 +244,10 @@ final class Speech implements AutoCloseable {
     static int pauseMs(boolean jasmine){return jasmine?800:470;}
     static int pauseBytes(boolean jasmine,float rate){return 2*(int)(pauseMs(jasmine)*24/Math.max(.85f,Math.min(rate,1.4f)));}
     void speak(String text,float rate,float pitch,Sink sink)throws Exception{
-        speak(text,rate,pitch,false,sink);
+        speak(text,"en",rate,pitch,sink);
     }
-    void speak(String text,float rate,float pitch,boolean jasmine,Sink sink)throws Exception{
+    void speak(String text,String language,float rate,float pitch,Sink sink)throws Exception{
+        boolean jasmine=true;
         double multiplier=Math.max(.76,Math.min(1.28,pitch));
         float speed=(float)Math.max(.49,Math.min(1.55,(jasmine?.66:.83)*rate/multiplier));
         double ratio=(jasmine?1.0:.985)*multiplier;
@@ -236,7 +259,7 @@ final class Speech implements AutoCloseable {
             for(String block:blocks){
                 if(!sink.active()) return;
                 List<String> render=new ArrayList<>();
-                String phones=phonemes(block);
+                String phones=phonemes(block, language);
                 split(render,phones,LIMIT);
                 splitFirstChunk(render);
                 String plain=block.replace("Ee lye","Eli").replace("Realm Forge","RealmForge");
@@ -248,7 +271,7 @@ final class Speech implements AutoCloseable {
                     if(gap>0 && spoken && !sink.write(new byte[2*(int)(gap*24/Math.max(.85f,Math.min(rate,1.4f)))])) return;
                     gap=0;
                     int desired=jasmine?(int)Math.round(seconds*RATE*ipa.length()/Math.max(1,phones.length())):0;
-                    byte[] audio=samples(generate(ipa,speed,jasmine?jasmineStyles:lumaStyles),ratio,desired);
+                    byte[] audio=samples(generate(ipa,speed,jasmineStyles),ratio,desired);
                     if(!sink.active()) return;
                     if(audio.length>0) {
                         spoken=true;

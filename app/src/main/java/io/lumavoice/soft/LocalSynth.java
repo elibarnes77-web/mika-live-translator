@@ -5,7 +5,7 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Speech adapter for files imported from Pocket Dungeons.
+ * Speech adapter for the bundled Mika voice.
  * Call generate off the UI thread. PCM is signed 16-bit little-endian, one channel at 24,000 Hz.
  */
 public final class LocalSynth implements AutoCloseable {
@@ -22,8 +22,8 @@ public final class LocalSynth implements AutoCloseable {
         this.voiceDir = voiceDir;
     }
 
-    public static void loadNative(String absolutePath) {
-        Speech.loadNative(absolutePath);
+    public static void loadNative() {
+        Speech.loadNative();
     }
 
     private File prepare() throws IOException {
@@ -42,14 +42,14 @@ public final class LocalSynth implements AutoCloseable {
         }
     }
 
-    public void generate(String text, boolean jasmine, float speed, float pitch, Sink sink) throws Exception {
+    public void generate(String text, String language, float speed, float pitch, Sink sink) throws Exception {
         if (closed || text == null || text.trim().isEmpty() || !sink.active()) return;
         if (!(speed > 0f) || !(pitch > 0f)) throw new IllegalArgumentException("Rate and pitch must be positive multipliers.");
         synchronized (Speech.class) {
             if (closed || !sink.active()) return;
             if (engine == null) engine = new Speech(prepare());
             final boolean[] delivered = {false}, continueReading = {true};
-            engine.speak(text, speed, pitch, jasmine, new Speech.Sink() {
+            engine.speak(text, language, speed, pitch, new Speech.Sink() {
                 public boolean active() { return !closed && continueReading[0] && sink.active(); }
                 public boolean write(byte[] pcm) {
                     if (!active()) return false;
@@ -59,7 +59,7 @@ public final class LocalSynth implements AutoCloseable {
                 }
             });
             if (!closed && delivered[0] && continueReading[0] && sink.active())
-                sink.write(new byte[Speech.pauseBytes(jasmine, speed)]);
+                sink.write(new byte[Speech.pauseBytes(true, speed)]);
         }
     }
 

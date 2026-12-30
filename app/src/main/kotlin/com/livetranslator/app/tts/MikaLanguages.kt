@@ -3,16 +3,18 @@ package com.livetranslator.app.tts
 import com.livetranslator.app.domain.Languages
 
 /**
- * Pocket Dungeons ships English pronunciation data, and the phonemizer entry point
- * converts a phrase with no language argument. Mika can speak English. Other languages
- * use the phone voice.
+ * Mika is the only voice. English uses the packaged phonemizer.
+ * Other languages use espeak phonemes and the same Jasmine style.
+ * Lingala and Galician have no espeak voice, so synthesis fails and the phone voice may speak.
  */
 object MikaLanguages {
-    fun supports(languageCode: String): Boolean = Languages.normalize(languageCode) == "en"
+    fun supports(languageCode: String): Boolean {
+        val code = Languages.normalize(languageCode)
+        return code != "ln" && code != "gl"
+    }
 
-    fun note(choiceUsesMika: Boolean, imported: Boolean): String = when {
-        !choiceUsesMika -> "Using the phone voice."
-        !imported -> "Mika's voice is not ready. Using the phone voice."
-        else -> "Mika speaks English. Other languages use the phone voice."
+    fun note(ready: Boolean): String = when {
+        !ready -> "Mika's voice is starting."
+        else -> "Mika speaks every language. The phone voice is used only if her voice cannot start."
     }
 }
