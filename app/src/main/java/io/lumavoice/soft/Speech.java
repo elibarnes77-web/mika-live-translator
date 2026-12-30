@@ -246,6 +246,30 @@ public final class Speech implements AutoCloseable {
         if(!voices.containsKey("jasmine"))throw new IOException("Jasmine voice is missing");
     }
 
+    /** Imported voices live outside the bundled asset directory and survive app updates. */
+    public synchronized void loadImported(File dir)throws IOException {
+        voices.keySet().removeIf(id -> id.startsWith("import-"));
+        if(dir==null || !dir.isDirectory())return;
+        File list=new File(dir,"voices.txt");
+        if(!list.isFile())return;
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(new FileInputStream(list),"UTF-8"))){
+            String line;
+            while((line=reader.readLine())!=null){
+                line=line.trim();
+                if(line.isEmpty() || line.startsWith("#"))continue;
+                String[] parts=line.split("\\|",-1);
+                if(parts.length!=10 || !parts[0].startsWith("import-"))throw new IOException("Bad imported voice line");
+                voices.put(parts[0],new Voice(parts[2],table(dir,parts[1]),Float.parseFloat(parts[3]),Double.parseDouble(parts[4]),
+                    Integer.parseInt(parts[5]),Integer.parseInt(parts[6]),Boolean.parseBoolean(parts[7])));
+            }
+        }
+    }
+
+    /** Preview a style table with the imported voice timing. */
+    public synchronized void speakImported(String text,String langCode,File tableFile,float speed,double pitch,int pauseMs,Sink sink)throws Exception{
+        speakStyled(text,langCode,sink,table(tableFile.getParentFile(),tableFile.getName()),speed,pitch,60,pauseMs,false);
+    }
+
     /** Host preview for a style table that is not one of the four shipped voices. */
     public synchronized void speakTable(String text,String langCode,FloatBuffer styles,Sink sink)throws Exception{
         speakStyled(text,langCode,sink,styles,1.0f,1.0,0,0,false);

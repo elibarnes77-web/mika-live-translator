@@ -2,7 +2,7 @@
 
 **Talk, and Mika answers in the other language. Everything stays on the phone.**
 
-Live Translator listens to a conversation, translates each turn, and speaks the translation in Mika's voice. Version 2.0 is fully offline after you install it. Hearing, translation, and speech all run on the phone, including in airplane mode.
+Live Translator listens to a conversation, translates each turn, and speaks the translation in the selected voice. Version 2.1 is fully offline after you install it. Hearing, translation, and speech all run on the phone, including in airplane mode.
 
 [**Download latest APK**](https://github.com/elibarnes77-web/mika-live-translator/releases/latest)
 
@@ -19,9 +19,9 @@ The download is large because the speech and translation models are inside the A
 ## Install
 
 1. Open [the latest release](https://github.com/elibarnes77-web/mika-live-translator/releases/latest) on the phone.
-2. Download `LiveTranslator-2.0.apk`. The matching `.sha256` file is the checksum, if you want to verify the download.
+2. Download `LiveTranslator-2.1.apk`. The matching `.sha256` file is the checksum, if you want to verify the download.
 3. Open the APK. If Android asks, allow installs from that browser or Files app.
-4. Tap **Install**. Version 2.0 installs over Live Translator 1.0 through 1.5.
+4. Tap **Install**. Version 2.1 installs over Live Translator 1.0 through 2.0.
 5. Allow the microphone. The first open prepares the offline models. Then tap **Mic** and talk.
 
 This build is for 64-bit ARM phones, Android 8 or newer. It was built for a Galaxy S23 Ultra, with optional Galaxy Buds.
@@ -36,7 +36,11 @@ Set **My language** once. English is the default. After that, Live Translator de
 - Tap **Mic** once. It keeps listening until you tap **Stop**.
 - If someone starts talking while Mika is speaking, she stops and the app listens.
 - **Text** translates a typed phrase. The translated text always stays on screen.
-- **Menu** has Test voice, Voice, Repeat in English, Languages, Check for updates, and About. Mika Jasmine is the default voice. Menu, Voice can switch to Mika Luma Soft, Kit, or Edric. Repeat in English is off until you turn it on. When it is on, each turn is spoken again in English after the translation, unless that translation was already English.
+- **Menu** has Test voice, Voices, Repeat in English, Languages, Check for updates, and About. Mika Jasmine is the default voice. Menu, Voices can switch to Mika Luma Soft, Kit, or Edric, or add another voice. Repeat in English is off until you turn it on. When it is on, each turn is spoken again in English after the translation, unless that translation was already English.
+
+## How to add a voice
+
+Open **Menu > Voices > Add voice**. Choose a Kokoro style `.bin` file, or a voice pack `.zip` that contains that `.bin` and an optional `manifest.json`. The file must be exactly 522,240 bytes. Give the voice a name, listen to the short English preview, and it is saved on this phone. Imported voices stay after an app update. Built-in voices cannot be deleted.
 
 When Buds are connected, **Both** is the default: you speak into the Buds, the other person hears the translation on the phone speaker, then they speak toward the phone and you hear the translation in your Buds. A small mode chip can switch Auto, Both, Buds, and Phone.
 

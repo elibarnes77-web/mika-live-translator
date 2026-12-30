@@ -15,17 +15,26 @@ data class VoiceChoice(
 
 object Voices {
     @Volatile
-    private var catalog: List<VoiceChoice> = loadBundledCatalog()
+    private var bundled: List<VoiceChoice> = loadBundledCatalog()
+
+    @Volatile
+    private var imported: List<VoiceChoice> = emptyList()
 
     val jasmine: VoiceChoice get() = known("jasmine")
-    val all: List<VoiceChoice> get() = catalog
+    val all: List<VoiceChoice> get() = bundled + imported
 
     fun install(text: String) {
-        catalog = parse(text)
+        bundled = parse(text)
     }
 
+    fun installImported(voices: List<VoiceChoice>) {
+        imported = voices.filter { it.id.startsWith("import-") }
+    }
+
+    fun isImported(id: String): Boolean = id.startsWith("import-")
+
     fun known(id: String?): VoiceChoice =
-        catalog.firstOrNull { it.id == id } ?: catalog.first()
+        all.firstOrNull { it.id == id } ?: bundled.first()
 
     fun parse(text: String): List<VoiceChoice> {
         val voices = text.lineSequence()

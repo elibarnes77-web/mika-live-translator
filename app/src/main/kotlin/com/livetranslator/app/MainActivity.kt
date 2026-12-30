@@ -52,6 +52,20 @@ class MainActivity : ComponentActivity() {
                     var showAbout by remember { mutableStateOf(false) }
                     var showVoice by remember { mutableStateOf(false) }
                     var voiceId by remember { mutableStateOf(viewModel.currentVoice()) }
+                    var voiceChoices by remember { mutableStateOf(viewModel.voiceChoices()) }
+                    var voiceMessage by remember { mutableStateOf<String?>(null) }
+                    var pendingVoice by remember { mutableStateOf<com.livetranslator.app.domain.ImportedVoiceDraft?>(null) }
+                    val voicePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                        if (uri == null) return@rememberLauncherForActivityResult
+                        viewModel.readVoice(uri)
+                            .onSuccess { draft ->
+                                voiceMessage = null
+                                pendingVoice = draft
+                            }
+                            .onFailure { error ->
+                                voiceMessage = error.message ?: "That voice could not be added."
+                            }
+                    }
                     val scope = rememberCoroutineScope()
                     val permissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestMultiplePermissions(),
@@ -89,10 +103,44 @@ class MainActivity : ComponentActivity() {
                         showAbout -> AboutScreen(onBack = { showAbout = false })
                         showVoice -> VoiceScreen(
                             selectedId = voiceId,
+                            voices = voiceChoices,
+                            message = voiceMessage,
+                            pendingName = pendingVoice?.suggestedName,
                             onPick = { id ->
                                 viewModel.setVoice(id)
                                 voiceId = id
                             },
+                            onAdd = { voicePicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                            onRename = { id, name ->
+                                runCatching { viewModel.renameVoice(id, name) }
+                                    .onSuccess {
+                                        voiceChoices = viewModel.voiceChoices()
+                                        voiceMessage = null
+                                    }
+                                    .onFailure { voiceMessage = it.message }
+                            },
+                            onDelete = { id ->
+                                viewModel.deleteVoice(id)
+                                voiceChoices = viewModel.voiceChoices()
+                                voiceId = viewModel.currentVoice()
+                            },
+                            onConfirmName = { name ->
+                                val draft = pendingVoice
+                                pendingVoice = null
+                                if (draft != null) {
+                                    scope.launch {
+                                        voiceMessage = "Playing a short preview."
+                                        runCatching { viewModel.previewAndSave(draft, name) }
+                                            .onSuccess {
+                                                voiceChoices = viewModel.voiceChoices()
+                                                voiceId = viewModel.currentVoice()
+                                                voiceMessage = "Voice saved."
+                                            }
+                                            .onFailure { voiceMessage = it.message ?: "That voice could not be saved." }
+                                    }
+                                }
+                            },
+                            onCancelName = { pendingVoice = null },
                             onBack = { showVoice = false },
                         )
                         else -> TranslatorScreen(

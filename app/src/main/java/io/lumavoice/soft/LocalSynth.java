@@ -85,7 +85,21 @@ public final class LocalSynth implements AutoCloseable {
                 install(app.getAssets(),model,MODEL,MODEL_SHA);
             }else if(!verified(model,MODEL_SHA))throw new IOException("Expected original Kokoro v1.0 INT8 model");
             engine=new Speech(root,model);
+            engine.loadImported(new File(app.getNoBackupFilesDir(),"imported-voices"));
         }
+    }
+    public synchronized void reloadImported()throws Exception{
+        warmUp();
+        engine.loadImported(new File(app.getNoBackupFilesDir(),"imported-voices"));
+    }
+    public synchronized void previewImported(String text,String langCode,File table,float speed,double pitch,int pauseMs,final Sink sink)throws Exception{
+        if(closed||text==null||text.trim().isEmpty()||!sink.active())return;
+        LanguagePhones.language(langCode);
+        warmUp();
+        engine.speakImported(text,langCode,table,speed,pitch,pauseMs,new Speech.Sink(){
+            public boolean active(){return !closed&&sink.active();}
+            public boolean write(byte[] pcm){return active()&&sink.write(pcm);}
+        });
     }
     public synchronized void generate(String text,String langCode,final Sink sink)throws Exception{
         generate(text,langCode,"jasmine",sink);

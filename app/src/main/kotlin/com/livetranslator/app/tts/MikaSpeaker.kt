@@ -108,6 +108,70 @@ class MikaSpeaker(context: Context) {
         }
     }
 
+    fun reloadImported() {
+        synchronized(lock) {
+            runCatching { synth?.reloadImported() }
+        }
+    }
+
+    suspend fun previewImported(
+        table: java.io.File,
+        speed: Float,
+        pitch: Double,
+        pauseMs: Int,
+        attributes: AudioAttributes,
+    ): SpeakResult = withContext(Dispatchers.IO) {
+        if (!ready && !prepare()) {
+            return@withContext SpeakResult(false, "mika", lastError ?: "The preview could not start.")
+        }
+        val token = generation.incrementAndGet()
+        var audio: AudioTrack? = null
+        try {
+            val engine = synchronized(lock) { synth } ?: return@withContext SpeakResult(false, "mika", "The preview could not start.")
+            val opened = openOutput(attributes)
+            audio = opened
+            synchronized(lock) {
+                if (token != generation.get()) return@withContext SpeakResult(true, "mika")
+                track = opened
+                opened.play()
+            }
+            isPlaying = true
+            var writtenBytes = 0
+            engine.previewImported("This is a short preview.", "en", table, speed, pitch, pauseMs, object : LocalSynth.Sink {
+                override fun active(): Boolean = token == generation.get()
+                override fun write(pcm: ByteArray): Boolean {
+                    if (!active()) return false
+                    var offset = 0
+                    while (offset < pcm.size && active()) {
+                        val written = opened.write(pcm, offset, pcm.size - offset)
+                        if (written < 0) return false
+                        if (written == 0) {
+                            Thread.sleep(8)
+                            continue
+                        }
+                        offset += written
+                        writtenBytes += written
+                    }
+                    return active()
+                }
+            })
+            if (token == generation.get()) waitForDrain(opened, token, writtenBytes)
+            SpeakResult(true, "mika")
+        } catch (error: Throwable) {
+            SpeakResult(false, "mika", "The preview could not play.")
+        } finally {
+            isPlaying = false
+            synchronized(lock) {
+                if (track === audio) track = null
+            }
+            audio?.let {
+                runCatching { it.pause() }
+                runCatching { it.flush() }
+                runCatching { it.release() }
+            }
+        }
+    }
+
     fun stop() {
         generation.incrementAndGet()
         isPlaying = false

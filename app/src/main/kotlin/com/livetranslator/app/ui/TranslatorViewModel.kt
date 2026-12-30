@@ -10,7 +10,14 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.livetranslator.app.LiveTranslatorApp
+import com.livetranslator.app.data.ImportedVoiceStore
 import com.livetranslator.app.data.PreferencesStore
+import com.livetranslator.app.domain.ImportedVoiceDraft
+import com.livetranslator.app.domain.VoiceChoice
+import com.livetranslator.app.domain.VoiceImport
+import com.livetranslator.app.domain.VoiceImportException
+import com.livetranslator.app.domain.Voices
+import android.provider.OpenableColumns
 import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.models.ModelStore
 import com.livetranslator.app.offline.WifiGate
@@ -136,6 +143,43 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
     fun setRepeatEnglish(enabled: Boolean) = session.setRepeatEnglish(enabled)
     fun setVoice(id: String) = session.setVoice(id)
     fun currentVoice(): String = session.currentVoice()
+    fun voiceChoices(): List<VoiceChoice> = Voices.all
+
+    fun readVoice(uri: Uri): Result<ImportedVoiceDraft> = runCatching {
+        val app = getApplication<Application>()
+        val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: "voice.bin"
+        val bytes = app.contentResolver.openInputStream(uri)?.use { input ->
+            input.readBytes()
+        } ?: error("That file could not be opened.")
+        VoiceImport.read(name, bytes)
+    }.recoverCatching { error ->
+        throw VoiceImportException(error.message ?: "That voice could not be added.")
+    }
+
+    suspend fun previewAndSave(draft: ImportedVoiceDraft, name: String): String {
+        val app = getApplication<Application>()
+        val temp = File(app.cacheDir, "voice-preview.bin")
+        temp.writeBytes(draft.bytes)
+        val preview = session.previewImported(temp, draft.speed, draft.pitch, draft.pauseMs)
+        val saved = ImportedVoiceStore(app).save(draft, name)
+        session.reloadImportedVoices()
+        session.setVoice(saved.id)
+        temp.delete()
+        return if (preview == "Preview played") "Voice saved." else "Voice saved. $preview"
+    }
+
+    fun renameVoice(id: String, name: String) {
+        ImportedVoiceStore(getApplication()).rename(id, name)
+        session.reloadImportedVoices()
+    }
+
+    fun deleteVoice(id: String) {
+        ImportedVoiceStore(getApplication()).delete(id)
+        if (session.currentVoice() == id) session.setVoice("jasmine")
+        session.reloadImportedVoices()
+    }
     fun setMine(language: AppLanguage) = session.setMine(language)
     fun setTheirOverride(language: AppLanguage?) = session.setTheirOverride(language)
     fun cycleMode() = session.cycleMode()

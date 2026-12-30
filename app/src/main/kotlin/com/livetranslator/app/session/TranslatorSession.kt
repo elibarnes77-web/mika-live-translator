@@ -20,6 +20,7 @@ import com.livetranslator.app.domain.SpeakerSink
 import com.livetranslator.app.domain.SpeechChunk
 import com.livetranslator.app.domain.SpokenClauses
 import com.livetranslator.app.domain.VadEvent
+import com.livetranslator.app.domain.Voices
 import com.livetranslator.app.speech.SpeechEngine
 import com.livetranslator.app.speech.SpeechResult
 import android.graphics.Bitmap
@@ -135,6 +136,24 @@ class TranslatorSession(
     }
 
     fun currentVoice(): String = prefs.loadVoice()
+
+    fun importedVoices() = com.livetranslator.app.data.ImportedVoiceStore(appContext)
+
+    fun reloadImportedVoices() {
+        importedVoices().installIntoVoices()
+        mika.reloadImported()
+        val selected = prefs.loadVoice()
+        if (Voices.all.none { it.id == selected }) {
+            prefs.saveVoice("jasmine")
+        }
+        _state.update { it.copy(voiceNote = MikaLanguages.note(it.mikaReady, prefs.loadVoice())) }
+    }
+
+    suspend fun previewImported(table: java.io.File, speed: Float, pitch: Double, pauseMs: Int): String {
+        router.prepareSpeaker(SpeakerSink.PHONE)
+        val result = mika.previewImported(table, speed, pitch, pauseMs, router.speechAttributes(SpeakerSink.PHONE))
+        return if (result.spoken) "Preview played" else (result.message ?: "The preview could not play.")
+    }
 
     fun setRepeatEnglish(enabled: Boolean) {
         prefs.saveRepeatEnglish(enabled)

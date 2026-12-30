@@ -367,7 +367,7 @@ private fun Header(
             )
             DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
                 DropdownMenuItem(text = { Text("Test voice") }, onClick = onTestVoice)
-                DropdownMenuItem(text = { Text("Voice") }, onClick = onVoice)
+                DropdownMenuItem(text = { Text("Voices") }, onClick = onVoice)
                 DropdownMenuItem(
                     text = { Text(if (repeatEnglish) "Repeat in English: On" else "Repeat in English: Off") },
                     onClick = onToggleRepeatEnglish,
