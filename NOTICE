@@ -12,8 +12,8 @@ Bundled components
 - Helsinki-NLP Opus-MT models for Lingala, Kikongo, and Tshiluba, Apache-2.0. Used through English.
 - CTranslate2, MIT.
 - SentencePiece, Apache-2.0.
-- Kokoro-82M v1.0 int8, hexgrad, Apache-2.0, with the Jasmine, Luma Soft, Edric Vale, and Perrin Lark voice files.
-- Pocket Dungeons 1.2.1 NPC speaker tables for Edric Vale and Perrin Lark. These are Apache-2.0 blends of official Kokoro English voices. Edric Vale is 86% bm_lewis and 14% bm_george. Perrin Lark is 89% bm_fable and 11% bm_lewis. The modification notice and full license are in licenses/npc-voices-LICENSES.txt.
+- Kokoro-82M v1.0 int8, hexgrad, Apache-2.0, with the Jasmine, Luma Soft, Kit Quickstep, and Edric Vale voice files.
+- Pocket Dungeons 1.2.1 NPC speaker tables for Kit Quickstep and Edric Vale. These are Apache-2.0 blends of official Kokoro English voices. Kit Quickstep is 88% am_puck and 12% am_liam. Edric Vale is 86% bm_lewis and 14% bm_george. The modification notice and full license are in licenses/npc-voices-LICENSES.txt.
 - eSpeak NG 1.52.0 and the Jasmine language adapters, GPL-3.0-or-later.
 - Microsoft ONNX Runtime 1.22.0, MIT. Runs the Kokoro voice.
 - Mandarin data: pypinyin, pinyin-data, phrase-pinyin-data, and pinyin-to-ipa, MIT. Misaki and OpenCC, Apache-2.0.

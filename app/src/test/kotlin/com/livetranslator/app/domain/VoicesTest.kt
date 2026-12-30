@@ -10,7 +10,7 @@ class VoicesTest {
     fun catalogKeepsJasmineAndLumaSettingsAndMaleSlots() {
         val file = listOf(File("src/main/assets/voices.txt"), File("app/src/main/assets/voices.txt")).first { it.isFile }
         val voices = Voices.parse(file.readText())
-        assertEquals(listOf("jasmine", "luma", "edric", "perrin"), voices.map { it.id })
+        assertEquals(listOf("jasmine", "luma", "kit", "edric"), voices.map { it.id })
         val jasmine = voices.first { it.id == "jasmine" }
         assertEquals("jasmine", jasmine.engine)
         assertEquals(0.66f, jasmine.speed)
@@ -20,11 +20,13 @@ class VoicesTest {
         assertEquals(0.83f, luma.speed)
         assertEquals(0.985, luma.ratio, 0.0)
         assertEquals(470, luma.sentenceMs)
+        assertEquals("npc_m03.bin", voices.first { it.id == "kit" }.file)
         assertEquals("npc_m04.bin", voices.first { it.id == "edric" }.file)
-        assertEquals("npc_m09.bin", voices.first { it.id == "perrin" }.file)
+        assertEquals(1.0f, voices.first { it.id == "kit" }.speed)
         assertEquals(1.0f, voices.first { it.id == "edric" }.speed)
+        assertEquals("Kit", voices.first { it.id == "kit" }.label)
         assertEquals("Edric", voices.first { it.id == "edric" }.label)
-        assertEquals("Perrin", voices.first { it.id == "perrin" }.label)
+        assertTrue(voices.none { it.id == "perrin" || it.file == "npc_m09.bin" })
     }
 
     @Test

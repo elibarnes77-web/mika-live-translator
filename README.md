@@ -36,7 +36,7 @@ Set **My language** once. English is the default. After that, Live Translator de
 - Tap **Mic** once. It keeps listening until you tap **Stop**.
 - If someone starts talking while Mika is speaking, she stops and the app listens.
 - **Text** translates a typed phrase. The translated text always stays on screen.
-- **Menu** has Test voice, Voice, Repeat in English, Languages, Check for updates, and About. Mika Jasmine is the default voice. Menu, Voice can switch to Mika Luma Soft, Edric, or Perrin. Repeat in English is off until you turn it on. When it is on, each turn is spoken again in English after the translation, unless that translation was already English.
+- **Menu** has Test voice, Voice, Repeat in English, Languages, Check for updates, and About. Mika Jasmine is the default voice. Menu, Voice can switch to Mika Luma Soft, Kit, or Edric. Repeat in English is off until you turn it on. When it is on, each turn is spoken again in English after the translation, unless that translation was already English.
 
 When Buds are connected, **Both** is the default: you speak into the Buds, the other person hears the translation on the phone speaker, then they speak toward the phone and you hear the translation in your Buds. A small mode chip can switch Auto, Both, Buds, and Phone.
 
@@ -67,7 +67,7 @@ Donation link coming soon.
 - Speech recognition: Whisper base, OpenAI, MIT, run with sherpa-onnx, Apache-2.0.
 - Translation: M2M-100 418M, Meta, MIT, plus Helsinki-NLP Opus-MT models, Apache-2.0, for Lingala, Kikongo, and Tshiluba.
 - Translation runtime: CTranslate2, MIT, and SentencePiece, Apache-2.0.
-- Voice: Kokoro-82M, Apache-2.0, with Jasmine, Luma Soft, Edric, and Perrin. Edric and Perrin are Apache-2.0 Pocket Dungeons NPC blends of official Kokoro voices.
+- Voice: Kokoro-82M, Apache-2.0, with Jasmine, Luma Soft, Kit, and Edric. Kit and Edric are Apache-2.0 Pocket Dungeons NPC blends of official Kokoro voices.
 - Pronunciation: eSpeak NG and the Jasmine language adapters, GPL-3.0-or-later. Commercial use is allowed. The corresponding source is in `third_party/mika-jasmine`.
 - Voice runtime: ONNX Runtime 1.22.0, MIT.
 

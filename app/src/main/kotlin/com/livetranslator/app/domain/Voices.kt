@@ -66,6 +66,6 @@ object Voices {
     private const val FALLBACK =
         "jasmine|jasmine.bin|jasmine|0.66|1.0|60|800|true|Mika Jasmine|Default. The original Jasmine voice.\n" +
             "luma|luma.bin|styled|0.83|0.985|60|470|true|Mika Luma Soft|The original Luma Soft voice.\n" +
-            "edric|npc_m04.bin|styled|1.0|1.0|0|0|false|Edric|Edric Vale\n" +
-            "perrin|npc_m09.bin|styled|1.0|1.0|0|0|false|Perrin|Perrin Lark\n"
+            "kit|npc_m03.bin|styled|1.0|1.0|0|0|false|Kit|Kit Quickstep\n" +
+            "edric|npc_m04.bin|styled|1.0|1.0|0|0|false|Edric|Edric Vale\n"
 }
