@@ -5,17 +5,49 @@ plugins {
   alias(libs.plugins.compose.compiler)
 }
 
+val modelRoot = rootProject.file("models")
+val requiredModels = listOf(
+  "whisper/base-encoder.int8.onnx",
+  "whisper/base-decoder.int8.onnx",
+  "whisper/base-tokens.txt",
+  "mt/m2m/model.bin",
+  "mt/m2m/config.json",
+  "mt/m2m/shared_vocabulary.json",
+  "mt/m2m/sentencepiece.bpe.model",
+) + listOf(
+  "opus-mt-en-ln",
+  "opus-mt-ln-en",
+  "opus-mt-en-kg",
+  "opus-mt-kg-en",
+  "opus-mt-en-lua",
+  "opus-mt-lua-en",
+).flatMap { pair ->
+  listOf(
+    "mt/$pair/model.bin",
+    "mt/$pair/config.json",
+    "mt/$pair/shared_vocabulary.json",
+    "mt/$pair/source.spm",
+    "mt/$pair/target.spm",
+  )
+}
+
 android {
   namespace = "com.livetranslator.app"
   compileSdk = 36
+  ndkVersion = "27.2.12479018"
   defaultConfig {
     applicationId = "com.livetranslator.app"
-    minSdk = 31
+    minSdk = 26
     targetSdk = 36
-    versionCode = 6
-    versionName = "1.5"
+    versionCode = 7
+    versionName = "2.0.0"
     ndk {
       abiFilters += "arm64-v8a"
+    }
+    externalNativeBuild {
+      cmake {
+        arguments += listOf("-DANDROID_STL=c++_shared")
+      }
     }
   }
 
@@ -55,10 +87,22 @@ android {
     shaders = false
   }
 
+  externalNativeBuild {
+    cmake {
+      path = file("src/main/cpp/CMakeLists.txt")
+    }
+  }
+
+  sourceSets {
+    getByName("main") {
+      assets.directories.add(modelRoot.absolutePath)
+    }
+  }
+
   androidResources {
-    // Keep the model uncompressed, and keep the kit's .gz dictionary names.
-    // AAPT otherwise unpacks .gz assets and drops the extension the installer opens.
-    noCompress += listOf("onnx", "gz")
+    // Keep model weights uncompressed so the first launch can copy them as stored bytes.
+    // AAPT otherwise unpacks .gz assets and drops the extension the Jasmine installer opens.
+    noCompress += listOf("onnx", "gz", "bin", "spm", "model")
   }
 
   packaging {
@@ -72,6 +116,7 @@ android {
         "**/x86/**",
         "**/x86_64/**",
       )
+      pickFirsts += listOf("**/libc++_shared.so")
       // Compressed native libraries keep the download smaller. Android extracts them at install.
       useLegacyPackaging = true
     }
@@ -125,17 +170,14 @@ dependencies {
   implementation(libs.androidx.lifecycle.service)
   implementation(libs.androidx.activity.compose)
   implementation(libs.kotlinx.coroutines.android)
-  implementation(libs.kotlinx.coroutines.play.services)
 
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.compose.material3)
   debugImplementation(libs.androidx.compose.ui.tooling)
 
-  implementation(libs.mlkit.translate)
-  implementation(libs.mlkit.language.id)
-  implementation(libs.mlkit.text.recognition)
   implementation(libs.onnxruntime.android)
+  implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

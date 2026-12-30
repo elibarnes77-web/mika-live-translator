@@ -1,101 +1,161 @@
 package com.livetranslator.app.ui
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.livetranslator.app.session.ConversationLine
-import kotlinx.coroutines.launch
 import com.livetranslator.app.LiveTranslatorApp
+import com.livetranslator.app.data.PreferencesStore
 import com.livetranslator.app.domain.AppLanguage
-import com.livetranslator.app.domain.LanguageOfflineStatus
-import com.livetranslator.app.offline.OfflinePackManager
+import com.livetranslator.app.models.ModelStore
+import com.livetranslator.app.offline.WifiGate
+import com.livetranslator.app.session.ConversationLine
 import com.livetranslator.app.session.TranslatorUiState
+import com.livetranslator.app.update.AppVersions
+import com.livetranslator.app.update.ReleaseUpdate
+import com.livetranslator.app.update.UpdateClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+data class UpdateUi(
+    val title: String? = null,
+    val notes: String? = null,
+    val progress: String? = null,
+    val readyApk: String? = null,
+)
 
 class TranslatorViewModel(application: Application) : AndroidViewModel(application) {
     private val session = (application as LiveTranslatorApp).session
-    private val offline = OfflinePackManager(application)
+    private val prefs = PreferencesStore(application)
+    private val models = ModelStore(application)
     val state: StateFlow<TranslatorUiState> = session.state
-    private val _offlineStatuses = MutableStateFlow<List<LanguageOfflineStatus>>(emptyList())
-    val offlineStatuses: StateFlow<List<LanguageOfflineStatus>> = _offlineStatuses
-    private val _offlineBusy = MutableStateFlow(false)
-    val offlineBusy: StateFlow<Boolean> = _offlineBusy
-    private val _offlineMessage = MutableStateFlow("Connect to Wi-Fi, then tap Download all.")
-    val offlineMessage: StateFlow<String> = _offlineMessage
+    private val _setupMessage = MutableStateFlow("Preparing offline models")
+    val setupMessage: StateFlow<String> = _setupMessage
+    private val _setupProgress = MutableStateFlow(0f)
+    val setupProgress: StateFlow<Float> = _setupProgress
+    private val _setupError = MutableStateFlow<String?>(null)
+    val setupError: StateFlow<String?> = _setupError
+    private val _ready = MutableStateFlow(models.ready())
+    val ready: StateFlow<Boolean> = _ready
+    private val _update = MutableStateFlow(UpdateUi())
+    val update: StateFlow<UpdateUi> = _update
+    private var pending: ReleaseUpdate? = null
 
-    fun refreshOffline() {
-        viewModelScope.launch {
-            _offlineStatuses.value = offline.refresh()
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                models.install { message, progress ->
+                    _setupMessage.value = message
+                    _setupProgress.value = progress
+                }
+                _ready.value = true
+            } catch (error: Exception) {
+                _setupError.value = error.message ?: "Could not prepare offline models."
+            }
+        }
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            if (!manual && now - prefs.lastUpdateCheckMs() < DAY_MS) return@launch
+            val release = try {
+                UpdateClient.fetchLatest()
+            } catch (_: Exception) {
+                // Offline or GitHub unreachable: stay quiet and try again next launch.
+                return@launch
+            }
+            prefs.saveUpdateCheckMs(now)
+            if (release == null) {
+                if (manual) {
+                    _update.value = UpdateUi(progress = null, title = null)
+                }
+                return@launch
+            }
+            val local = packageVersion()
+            if (!AppVersions.isNewer(release.tag, local)) {
+                if (manual) _update.value = UpdateUi(title = "You have the latest version")
+                return@launch
+            }
+            pending = release
+            _update.value = UpdateUi(
+                title = "Update available",
+                notes = release.notes.ifBlank { release.tag },
+            )
         }
     }
 
-    fun downloadAllOffline() {
-        viewModelScope.launch {
-            _offlineBusy.value = true
+    fun downloadUpdate() {
+        val release = pending ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val wifi = WifiGate.isWifi(getApplication())
+            if (!wifi) {
+                _update.value = _update.value.copy(progress = "Wi-Fi is recommended. The download is large.")
+            }
+            val apk = File(getApplication<Application>().cacheDir, "updates/${release.apkName}")
             try {
-                offline.downloadAll { message -> _offlineMessage.value = message }
-                _offlineStatuses.value = offline.refresh()
+                UpdateClient.download(release, apk) { copied, total ->
+                    val label = if (total > 0) {
+                        "Downloading ${(copied * 100 / total).coerceAtMost(100)}%"
+                    } else {
+                        "Downloading…"
+                    }
+                    _update.value = _update.value.copy(title = "Update available", progress = label)
+                }
+                _update.value = _update.value.copy(progress = "Ready to install", readyApk = apk.absolutePath)
             } catch (error: Exception) {
-                _offlineMessage.value = error.message ?: "Could not download offline languages."
-            } finally {
-                _offlineBusy.value = false
+                _update.value = _update.value.copy(progress = error.message ?: "Could not download the update.")
             }
         }
     }
 
-    fun downloadLingala() {
-        viewModelScope.launch {
-            _offlineBusy.value = true
-            try {
-                offline.downloadLingala { message -> _offlineMessage.value = message }
-                _offlineStatuses.value = offline.refresh()
-            } catch (error: Exception) {
-                _offlineMessage.value = error.message ?: "Could not download the Lingala pack."
-            } finally {
-                _offlineBusy.value = false
-            }
+    fun installIntent(): Intent? {
+        val path = _update.value.readyApk ?: return null
+        val app = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= 26 && !app.packageManager.canRequestPackageInstalls()) {
+            return Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", File(path))
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
 
-    fun speechSettingsIntent() = offline.speechSettingsIntent()
-
-    fun ttsSettingsIntent() = offline.ttsSettingsIntent()
-
-    fun setMine(language: AppLanguage) {
-        session.setMine(language)
-    }
-
-    fun setTheirOverride(language: AppLanguage?) {
-        session.setTheirOverride(language)
-    }
-
+    fun setMine(language: AppLanguage) = session.setMine(language)
+    fun setTheirOverride(language: AppLanguage?) = session.setTheirOverride(language)
     fun cycleMode() = session.cycleMode()
-
     fun refreshDevices() = session.refreshDevices()
-
-    fun showError(message: String) {
-        session.showUiError(message)
-    }
-
-    fun clearError() {
-        session.clearUiError()
-    }
-
+    fun showError(message: String) = session.showUiError(message)
+    fun clearError() = session.clearUiError()
     suspend fun testVoice() = session.testVoice()
-
-    fun voiceInstallIntent() = session.voiceInstallIntent()
-
     fun translateTyped(text: String) {
         viewModelScope.launch { session.translateTyped(text) }
     }
-
     fun translatePhoto(bitmap: Bitmap) {
         viewModelScope.launch { session.translatePhoto(bitmap) }
     }
-
     fun replay(line: ConversationLine) {
         viewModelScope.launch { session.replay(line) }
+    }
+
+    private fun packageVersion(): String {
+        val app = getApplication<Application>()
+        return app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0"
+    }
+
+    companion object {
+        private const val DAY_MS = 24L * 60L * 60L * 1000L
     }
 }

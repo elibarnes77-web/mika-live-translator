@@ -99,6 +99,12 @@ fun TranslatorScreen(
     onCamera: () -> Unit,
     onReplay: (ConversationLine) -> Unit,
     onOffline: () -> Unit,
+    onAbout: () -> Unit = {},
+    onCheckUpdates: () -> Unit = {},
+    updateTitle: String? = null,
+    updateNotes: String? = null,
+    updateProgress: String? = null,
+    onDownloadUpdate: () -> Unit = {},
 ) {
     var pickingMine by remember { mutableStateOf(false) }
     var pickingTheir by remember { mutableStateOf(false) }
@@ -155,7 +161,36 @@ fun TranslatorScreen(
                     menuOpen = false
                     onOffline()
                 },
+                onAbout = {
+                    menuOpen = false
+                    onAbout()
+                },
+                onCheckUpdates = {
+                    menuOpen = false
+                    onCheckUpdates()
+                },
             )
+            if (updateTitle != null) {
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF1A2238))
+                        .padding(12.dp),
+                ) {
+                    Text(updateTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    if (!updateNotes.isNullOrBlank()) {
+                        Text(updateNotes, color = Color(0xFFD5DCF0), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (!updateProgress.isNullOrBlank()) {
+                        Text(updateProgress, color = Color(0xFF3DDCFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    TextButton(onClick = onDownloadUpdate) {
+                        Text(if (updateProgress == "Ready to install") "Install update" else "Download update")
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = liveStatus(state),
@@ -280,6 +315,8 @@ private fun Header(
     voiceNote: String,
     onTestVoice: () -> Unit,
     onOffline: () -> Unit,
+    onAbout: () -> Unit,
+    onCheckUpdates: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -317,7 +354,9 @@ private fun Header(
             )
             DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
                 DropdownMenuItem(text = { Text("Test voice") }, onClick = onTestVoice)
-                DropdownMenuItem(text = { Text("Offline languages") }, onClick = onOffline)
+                DropdownMenuItem(text = { Text("Languages") }, onClick = onOffline)
+                DropdownMenuItem(text = { Text("Check for updates") }, onClick = onCheckUpdates)
+                DropdownMenuItem(text = { Text("About") }, onClick = onAbout)
                 DropdownMenuItem(
                     text = { Text(voiceNote, fontSize = 12.sp) },
                     onClick = onDismissMenu,
@@ -653,7 +692,10 @@ private fun liveStatus(state: TranslatorUiState): String {
 private fun IdlePreview() {
     LiveTranslatorTheme {
         TranslatorScreen(
-            state = TranslatorUiState(),
+            state = TranslatorUiState(
+                mikaReady = true,
+                voiceNote = "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
+            ),
             onStartStop = {},
             onPickMine = {},
             onPickTheir = {},
@@ -677,6 +719,8 @@ private fun ConversationPreview() {
                 budsConnected = true,
                 effectiveMode = AudioMode.BOTH,
                 running = true,
+                mikaReady = true,
+                voiceNote = "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
                 phase = SessionPhase.LISTENING,
                 turn = ConversationTurn.YOU,
                 detectedLanguageLabel = "Auto · Español",

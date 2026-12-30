@@ -1,0 +1,15 @@
+# Distribution notes
+
+This kit adapts the Luma Soft Java speech bridge and JNI source included with RealmForge 1.1.4. The modified bridge and language adapters are distributed under GPL-3.0-or-later. The changes add language selection, offline lexicons and pronunciation rules, single-speaker synthesis and on-device data installation. See GPL-3.0.txt. Retain the corresponding sources and third-party notices when redistributing this code and data. This is a source-inclusive package. No warranty is provided.
+
+## Components
+
+- **eSpeak NG 1.52.0**, Jonathan Duddington, Reece H. Dunn and contributors. [Upstream release](https://github.com/espeak-ng/espeak-ng/tree/1.52.0). The original tar.gz SHA-256 was bb4338102ff3b49a81423da8a1a158b420124b055b60fa76cfb4b18677130a23. native/espeak-source.tar.xz retains the native source, phoneme source, relevant dictionary sources including extra Russian stress data and build files. CMake was trimmed to the included language targets and does not fetch Sonic or build unrelated docs or test targets. The JNI wrapper, config, export map and native build scripts are included separately. See GPL-3.0.txt and the individual file headers.
+- **Kokoro-82M v1.0** by hexgrad, Apache-2.0. [Voice inventory](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md). The original derived jasmine.bin contains 49% af_heart, 25% af_bella, 15% af_nicole and 11% bf_isabella. This kit preserves those exact bytes. There are no language-specific replacements or cloned recordings. The phoneme inventory is from the original voice engine. See Apache-2.0.txt.
+- **Mandarin and Cantonese** use compact derived data and conversion code. See dictionaries/Han-sources.txt in this docs folder for the data sources, transforms, counts, limitations and notices. The reference paths in the standalone build instructions are relative to its build directory. The packaged Chinese.java lives in android/app/src/main/java/io/lumavoice/soft and ChineseCheck.java is in tests.
+- **Japanese** uses derived IPADIC readings, with notices in dictionaries/Japanese-SOURCES.txt, IPADIC-COPYING.txt, IPADIC-NOTICE.txt and the Janome and Cutlet license files in that folder.
+- The [existing int8 export](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) and Microsoft ONNX Runtime are dependencies supplied by the integrating application. The ZIP does not duplicate their binaries. Keep the existing runtime notices in that application.
+
+## Pronunciation references
+
+The additional Lingala, Kikongo and Tshiluba converters use original spelling heuristics. They contain no recorded speech. References for ordinary greetings, orthography and limitations include the [FSI Lingala course](https://fsi-languages.yojik.eu/languages/FSI/Lingala/Basic/FSI%20-%20Lingala%20Basic%20Course%20-%20Student%20Text.pdf), [Kikongo phrases](https://languagetrip.app/phrases/kikongo/) and [Tshiluba greetings](https://tshiluba.co/articles/007-Greetings-And-Basic-Introductions-In-Tshiluba/). These links are documentation only. Nothing at runtime contacts them.

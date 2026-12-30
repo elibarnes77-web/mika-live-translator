@@ -12,7 +12,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livetranslator.app.service.TranslatorForegroundService
-import com.livetranslator.app.ui.OfflineLanguagesScreen
+import com.livetranslator.app.ui.AboutScreen
+import com.livetranslator.app.ui.LanguagesScreen
+import com.livetranslator.app.ui.SetupScreen
 import com.livetranslator.app.ui.TranslatorScreen
 import com.livetranslator.app.ui.TranslatorViewModel
 import com.livetranslator.app.ui.theme.LiveTranslatorTheme
@@ -41,10 +42,13 @@ class MainActivity : ComponentActivity() {
             LiveTranslatorTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF070B16)) {
                     val state by viewModel.state.collectAsStateWithLifecycle()
-                    val offlineStatuses by viewModel.offlineStatuses.collectAsStateWithLifecycle()
-                    val offlineBusy by viewModel.offlineBusy.collectAsStateWithLifecycle()
-                    val offlineMessage by viewModel.offlineMessage.collectAsStateWithLifecycle()
-                    var showOffline by remember { mutableStateOf(false) }
+                    val ready by viewModel.ready.collectAsStateWithLifecycle()
+                    val setupMessage by viewModel.setupMessage.collectAsStateWithLifecycle()
+                    val setupProgress by viewModel.setupProgress.collectAsStateWithLifecycle()
+                    val setupError by viewModel.setupError.collectAsStateWithLifecycle()
+                    val update by viewModel.update.collectAsStateWithLifecycle()
+                    var showLanguages by remember { mutableStateOf(false) }
+                    var showAbout by remember { mutableStateOf(false) }
                     val scope = rememberCoroutineScope()
                     val permissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestMultiplePermissions(),
@@ -76,56 +80,51 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    if (showOffline) {
-                        OfflineLanguagesScreen(
-                            statuses = offlineStatuses,
-                            busy = offlineBusy,
-                            message = offlineMessage,
-                            onBack = { showOffline = false },
-                            onDownloadAll = viewModel::downloadAllOffline,
-                            onDownloadLingala = viewModel::downloadLingala,
-                            onHear = {
-                                runCatching { startActivity(viewModel.speechSettingsIntent()) }
-                                    .onFailure { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
+                    when {
+                        !ready -> SetupScreen(setupMessage, setupProgress, setupError)
+                        showLanguages -> LanguagesScreen(onBack = { showLanguages = false })
+                        showAbout -> AboutScreen(onBack = { showAbout = false })
+                        else -> TranslatorScreen(
+                            state = state,
+                            onStartStop = {
+                                if (state.running) {
+                                    TranslatorForegroundService.stop(this)
+                                } else if (hasMicPermission()) {
+                                    viewModel.clearError()
+                                    TranslatorForegroundService.start(this)
+                                } else {
+                                    permissionLauncher.launch(requiredPermissions())
+                                }
                             },
-                            onSpeak = {
-                                runCatching { startActivity(viewModel.ttsSettingsIntent()) }
-                                    .onFailure { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
+                            onPickMine = viewModel::setMine,
+                            onPickTheir = viewModel::setTheirOverride,
+                            onCycleMode = viewModel::cycleMode,
+                            onTestVoice = { scope.launch { viewModel.testVoice() } },
+                            onFixVoice = {},
+                            onTranslateText = viewModel::translateTyped,
+                            onCamera = {
+                                if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                    photoLauncher.launch(null)
+                                } else {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                            },
+                            onReplay = viewModel::replay,
+                            onOffline = { showLanguages = true },
+                            onAbout = { showAbout = true },
+                            onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+                            updateTitle = update.title,
+                            updateNotes = update.notes,
+                            updateProgress = update.progress,
+                            onDownloadUpdate = {
+                                if (update.readyApk != null) {
+                                    viewModel.installIntent()?.let { startActivity(it) }
+                                } else {
+                                    viewModel.downloadUpdate()
+                                }
                             },
                         )
-                    } else TranslatorScreen(
-                        state = state,
-                        onStartStop = {
-                            if (state.running) {
-                                TranslatorForegroundService.stop(this)
-                            } else if (hasMicPermission()) {
-                                viewModel.clearError()
-                                TranslatorForegroundService.start(this)
-                            } else {
-                                permissionLauncher.launch(requiredPermissions())
-                            }
-                        },
-                        onPickMine = viewModel::setMine,
-                        onPickTheir = viewModel::setTheirOverride,
-                        onCycleMode = viewModel::cycleMode,
-                        onTestVoice = { scope.launch { viewModel.testVoice() } },
-                        onFixVoice = {
-                            runCatching { startActivity(viewModel.voiceInstallIntent()) }
-                        },
-                        onTranslateText = viewModel::translateTyped,
-                        onCamera = {
-                            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                photoLauncher.launch(null)
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        },
-                        onReplay = viewModel::replay,
-                        onOffline = {
-                            showOffline = true
-                            viewModel.refreshOffline()
-                        },
-                    )
+                    }
                 }
             }
         }
@@ -134,7 +133,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshDevices()
-        viewModel.refreshOffline()
     }
 
     private fun hasMicPermission(): Boolean =
@@ -142,10 +140,8 @@ class MainActivity : ComponentActivity() {
 
     private fun requiredPermissions(): Array<String> {
         val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        permissions += Manifest.permission.BLUETOOTH_CONNECT
-        if (Build.VERSION.SDK_INT >= 33) {
-            permissions += Manifest.permission.POST_NOTIFICATIONS
-        }
+        if (Build.VERSION.SDK_INT >= 31) permissions += Manifest.permission.BLUETOOTH_CONNECT
+        if (Build.VERSION.SDK_INT >= 33) permissions += Manifest.permission.POST_NOTIFICATIONS
         return permissions.toTypedArray()
     }
 }

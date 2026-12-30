@@ -1,0 +1,62 @@
+Mandarin and Cantonese pronunciation front ends
+
+Runtime assets are han/zh.dat.gz and han/yue.dat.gz in the same parent as
+espeak-ng-data. Load with Chinese.java. The embedded tables contain derived
+pronunciation strings and lookup keys. They contain no speech or recordings.
+
+Mandarin data
+• pypinyin 0.56.0 by mozillazg and contributors, MIT
+  https://github.com/mozillazg/python-pinyin
+  Includes dictionary data from the two MIT projects below.
+  https://github.com/mozillazg/pinyin-data
+  https://github.com/mozillazg/phrase-pinyin-data
+• Misaki 0.9.4 by hexgrad, Apache-2.0
+  https://github.com/hexgrad/misaki
+  The build script invokes its Mandarin transcription module, derived from
+  pinyin-to-ipa by Stefan Taubert, MIT.
+  https://github.com/stefantaubert/pinyin-to-ipa
+• OpenCC STCharacters dictionary by BYVoid and contributors, Apache-2.0
+  https://github.com/BYVoid/OpenCC
+  Used through opencc-python-reimplemented 0.1.7, Apache-2.0
+  https://github.com/yichen0831/opencc-python
+
+Changes for this pack include selecting one reading, adding common phrase
+and particle readings, generating traditional character aliases and encoding
+the phones with the legacy Mandarin tone tokens supported by Kokoro v1.
+The compressed output has 44,440 character readings and 42,815 phrase keys.
+Phrase keys include aliases. The runtime adds basic third-tone, yi and bu
+adjustments. Names, polyphonic words and long chains can still be incorrect.
+
+Cantonese data
+• ToJyutping 3.3.0, BSD-2-Clause
+  Cantonese Computational Linguistics Infrastructure Development Workgroup
+  https://github.com/CanCLID/ToJyutping
+
+Changes for this pack include selecting the first dictionary pronunciation,
+representing final stops as plain p/t/k, mapping the rounded central vowel
+to the closest available phone and approximating the tones. Cantonese tones
+1, 2, 3, 4, 5 and 6 map to high, rising, unmarked, falling, rising and low
+respectively. This loses the high versus low rise contrast and cannot
+reproduce the full Cantonese system. Treat this as experimental.
+The compressed output has 30,303 character readings and 17,288 phrase keys.
+Both scripts have coverage. Some simplified readings differ from traditional.
+
+Reproduction
+Use Python 3.12 in a new environment. These commands apply to build machines
+only. No Python, network or downloads are required in the Android app.
+
+  python -m pip install --no-deps -r han-requirements.txt
+  python build_han.py
+
+The builder creates assets/han. Release packages can relocate these files as
+long as the runtime preserves the han directory. Test the resulting files with
+
+  javac -encoding UTF-8 -d classes Chinese.java tests/ChineseCheck.java
+  java -cp classes io.lumavoice.soft.ChineseCheck assets
+
+Pronunciation limits
+Latin letters are spelled separately. Short integers are expanded, and long
+digit strings are read digit by digit. Preformat dates, currency and units
+when semantic accuracy matters. Unsupported Han letters raise an explicit
+exception. The engine cannot translate one Chinese language into the other.
+Send Cantonese wording for Cantonese output.

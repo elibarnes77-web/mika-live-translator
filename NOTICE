@@ -1,0 +1,26 @@
+Live Translator
+Copyright the Live Translator contributors.
+
+This application is distributed under the GNU General Public License, version 3 or later, because it links the Jasmine speech kit, which includes eSpeak NG and the Jasmine language adapters under GPL-3.0-or-later. Commercial use is allowed. The GPL requires the corresponding source and these notices to stay available with the app.
+
+Corresponding source for libluma.so is in third_party/mika-jasmine, including native/espeak-source.tar.xz and native/phone.c. The Java bridge is in app/src/main/java/io/lumavoice/soft.
+
+Bundled components
+- Whisper base, OpenAI, MIT. Speech recognition and spoken-language identification.
+- sherpa-onnx 2.0.4, Apache-2.0. Runs Whisper. This build statically links its own ONNX Runtime for recognition.
+- M2M-100 418M, Meta, MIT. Translation for English, Spanish, French, Japanese, Mandarin, Russian, Portuguese, Italian, German, Hindi, Korean, Arabic, and Swahili. Weights are the CTranslate2 int8 conversion published as jncraton/m2m100_418M-ct2-int8.
+- Helsinki-NLP Opus-MT models for Lingala, Kikongo, and Tshiluba, Apache-2.0. Used through English.
+- CTranslate2, MIT.
+- SentencePiece, Apache-2.0.
+- Kokoro-82M v1.0 int8, hexgrad, Apache-2.0, with the Jasmine voice file.
+- eSpeak NG 1.52.0 and the Jasmine language adapters, GPL-3.0-or-later.
+- Microsoft ONNX Runtime 1.22.0, MIT. Runs the Kokoro voice.
+- Mandarin data: pypinyin, pinyin-data, phrase-pinyin-data, and pinyin-to-ipa, MIT. Misaki and OpenCC, Apache-2.0.
+- Cantonese data: ToJyutping, BSD-2-Clause.
+- Japanese data: Janome, Apache-2.0. Cutlet and Misaki rules, MIT. The reading lexicon is derived from IPADIC, NAIST, with the IPADIC copyright notice and the ICOT free-software conditions. See licenses/dictionaries.
+
+No bundled component is limited to non-commercial use. NLLB is not included.
+
+Cantonese translation goes through Mandarin and a Cantonese wording step. Lingala, Kikongo, and Tshiluba translation is experimental. Whisper does not name Kikongo or Tshiluba.
+
+The only network use is the optional update check against the public GitHub releases of this project.

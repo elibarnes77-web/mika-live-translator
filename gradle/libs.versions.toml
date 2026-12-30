@@ -7,9 +7,6 @@ androidxComposeBom = "2026.03.01"
 coroutines = "1.10.2"
 junit = "4.13.2"
 kotlin = "2.3.20"
-mlkitTranslate = "17.0.3"
-mlkitLanguageId = "17.0.6"
-mlkitTextRecognition = "19.0.2"
 onnxruntime = "1.22.0"
 
 [libraries]
@@ -26,11 +23,7 @@ androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtim
 androidx-lifecycle-service = { module = "androidx.lifecycle:lifecycle-service", version.ref = "androidxLifecycle" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
-kotlinx-coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
-mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
-mlkit-language-id = { module = "com.google.mlkit:language-id", version.ref = "mlkitLanguageId" }
-mlkit-text-recognition = { module = "com.google.android.gms:play-services-mlkit-text-recognition", version.ref = "mlkitTextRecognition" }
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 
 [plugins]

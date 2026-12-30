@@ -1,0 +1,29 @@
+Japanese pronunciation adapter and dictionary
+
+Japanese.java and build_japanese.py are the project-specific implementation.
+The jp/lex.gz pronunciation lexicon was compiled from Janome 0.6.1
+https://pypi.org/project/Janome/0.6.1/
+Copyright (C) 2015–2025 Tomoko Uchida. Apache License 2.0, included in
+Janome-LICENSE.txt. The source dictionary is MeCab-IPADIC 2.7.0-20070801.
+Copyright 2000, 2001, 2002, 2003 Nara Institute of Science and Technology.
+See IPADIC-COPYING.txt and IPADIC-NOTICE.txt. Retain both with the data.
+
+Changes to the source data include NFKC-normalized keys, kana-only readings,
+retaining the lowest-cost reading per key and context, quantized connection
+and word costs, and prefix compression. The installed data contains no Janome
+Python runtime. Rebuild using the pinned wheel and build_japanese.py.
+
+The kana to phoneme rules target the Japanese token conventions of hexgrad
+Misaki 0.9.4, Apache License 2.0, and its Cutlet adaptation.
+https://pypi.org/project/misaki/0.9.4/
+https://github.com/polm/cutlet
+The Java implementation expresses mora and digraph rules directly and uses
+IPADIC for context. No Python G2P library is bundled. See the included Apache
+2.0 text and Cutlet-LICENSE.txt for attribution.
+
+Limitations
+This is an approximate reading of Japanese in the existing Jasmine voice.
+No native accent is guaranteed. Pitch accent, unusual readings, names, dates,
+counters and mixed-language runs can be wrong. Latin letters are spelled out.
+If a kanji reading is unknown, supply kana or handle the IOException. All
+conversion runs on the device after extracting the lexicon to jp/lex.gz.

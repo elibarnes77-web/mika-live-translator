@@ -1,67 +1,86 @@
 # Live Translator
 
-A simple Android app that listens, translates, and speaks the translation out loud. Built for a Galaxy S23 Ultra with optional Galaxy Buds. Version 1.5 installs over version 1.0, 1.1, 1.2, 1.3, or 1.4.
+**Talk, and Mika answers in the other language. Everything stays on the phone.**
 
-Set **My language** once. The default is English. After that, Live Translator detects whatever language is spoken. Speech in another language is translated into yours. **Auto** stays the default for the other person: when you speak, it translates into their most recently detected language, including a third language that appears mid-conversation, and Spanish until someone speaks. The middle pill can optionally lock that outgoing language. Tap it, pick a language, and your speech comes out in that language. Incoming speech still auto-detects and translates into My language. Tap **Auto** or **Use Auto** to switch back. The choice is remembered.
+Live Translator listens to a conversation, translates each turn, and speaks the translation in Mika's voice. Version 2.0 is fully offline after you install it. Hearing, translation, and speech all run on the phone, including in airplane mode.
 
-Version 1.2 keeps the 1.1 speech routing fixes and adds live interruption handling. It keeps listening while a translation is spoken, cuts the current voice when someone talks, ignores its own spoken translation, shows partial translations in short chunks, drops stale speech, and catches up the other speaker after overlap. Use **Text** to type a phrase, **Camera** to read text from a photo, and the speaker mark on a green bubble to replay a translation. Tap **Test voice** if you do not hear speech. If a voice is missing, tap **Install voice**. If playback fails, the screen shows the reason.
+[**Download latest APK**](https://github.com/elibarnes77-web/mika-live-translator/releases/latest)
 
-## What it does
+The download is large because the speech and translation models are inside the APK. Keep a few gigabytes free. The first open copies those models onto the phone and shows a progress screen. After that, talking does not need a network.
 
-- Tap **Mic** once. It keeps listening, translating, and speaking until you tap **Stop**.
-- Set My language once. The other language stays on Auto unless you pick one.
-- Tap the middle pill to lock Their language, or tap Auto to go back to detection.
-- Open **Menu** for Test voice and Offline languages.
-- Works with the phone alone, with Buds alone, or with both together.
-- When Buds are connected, **Both** is the default: you speak into the Buds, the other person hears the translation on the phone speaker, then they speak toward the phone and you hear the translation in your Buds.
-- A small mode chip can switch between Auto, Both, Buds, and Phone.
-- My language, Auto or the locked Their language, the last detected partner language, and mode are remembered the next time you open the app.
-- **Mika** is built into the app and is the only voice. She uses the Jasmine Style kit: speed 0.66, no pitch shift, and the kit pauses. Supported speech codes are English, Spanish, French, Japanese, Mandarin, Cantonese, Russian, Portuguese, Italian, German, Hindi, Korean, Arabic, Swahili, and Lingala. zh-HK and zh-MO are spoken as Cantonese. If Mika cannot speak a language, the translation stays on screen with the note "voice unavailable for this language". The phone voice is not used.
-- After the first language-pack download, translation can run offline.
-- **Offline languages** downloads translation packs on Wi-Fi and shows Translate, Hear, and Speak for each language. Lingala uses an optional pack of about 1.7 GB. Tshiluba and Kikongo are listed as not yet available.
+## Screenshots
 
-## What Mika can say
+<p>
+  <img src="docs/screenshots/idle.png" alt="Live Translator ready to listen" width="240" />
+  <img src="docs/screenshots/conversation.png" alt="A translated conversation with Mika" width="240" />
+  <img src="docs/screenshots/languages.png" alt="Built-in language list" width="240" />
+</p>
 
-- The Jasmine kit speaks English, Spanish, French, Japanese, Mandarin, Cantonese, Russian, Portuguese, Italian, German, Hindi, Korean, Arabic, Swahili, Lingala, Kikongo, and Tshiluba in the same voice.
-- Cantonese, Lingala, Kikongo, and Tshiluba are experimental. The translated text stays on screen.
-- Lingala can be chosen as an output language when the optional Lingala translation pack is installed. ML Kit has no Lingala, Kikongo, or Tshiluba model. Kikongo and Tshiluba have no offline translation in this app, so they are not output choices.
-- Other listed languages can still be translated and shown as text. Mika does not speak them.
+## Install
 
-## How language detection works
+1. Open [the latest release](https://github.com/elibarnes77-web/mika-live-translator/releases/latest) on the phone.
+2. Download `LiveTranslator-2.0.apk`. The matching `.sha256` file is the checksum, if you want to verify the download.
+3. Open the APK. If Android asks, allow installs from that browser or Files app.
+4. Tap **Install**. Version 2.0 installs over Live Translator 1.0 through 1.5.
+5. Allow the microphone. The first open prepares the offline models. Then tap **Mic** and talk.
 
-The Galaxy S23 Ultra can identify spoken language on the phone itself. Live Translator asks the on-device speech recognizer to detect the language of each utterance and switch to that language, then confirms the transcript with on-device language identification. Translation packs download the first time a new language appears. This stays fast. A bundled Whisper-style model would add extra delay on every phrase. The APK is larger in 1.5 because Mika's voice model is stored inside it.
+This build is for 64-bit ARM phones, Android 8 or newer. It was built for a Galaxy S23 Ultra, with optional Galaxy Buds.
 
-Until the other person has spoken, your speech is translated into Spanish.
+## How a conversation works
 
-## Install on the phone
+Set **My language** once. English is the default. After that, Live Translator detects the language being spoken.
 
-1. Copy `LiveTranslator.apk` to the Galaxy S23 Ultra.
-2. Open the file. If Android asks, allow installs from that app (Files or Chrome).
-3. Tap **Install**. This replaces version 1.0, 1.1, 1.2, 1.3, or 1.4.
-4. Open **Live Translator**.
-5. The first time you tap **Mic**, allow microphone, nearby devices / Bluetooth, and notifications. Camera is asked only if you use **Camera**.
-6. Connect to Wi-Fi, open **Offline languages**, and tap **Download all**. If Hear or Speak is still open, tap it and install the offline language or voice on the system screen. Lingala is a separate optional download.
+- Speech in another language is translated into yours.
+- **Auto** stays the default for the other person. When you speak, the app translates into their most recently detected language, and into Spanish until someone else has spoken.
+- The middle pill can lock Their language. Tap **Auto** to go back to detection. The choice is remembered.
+- Tap **Mic** once. It keeps listening until you tap **Stop**.
+- If someone starts talking while Mika is speaking, she stops and the app listens.
+- **Text** translates a typed phrase. The translated text always stays on screen.
+- **Menu** has Test voice, Languages, Check for updates, and About.
 
-The APK is signed for sideloading. It is not a Play Store build. The first open copies Mika's voice onto the phone, which takes a few seconds.
+When Buds are connected, **Both** is the default: you speak into the Buds, the other person hears the translation on the phone speaker, then they speak toward the phone and you hear the translation in your Buds. A small mode chip can switch Auto, Both, Buds, and Phone.
 
-## First conversation
+## Languages
 
-1. Optional: connect Galaxy Buds.
-2. Optional: tap **My · English** if your language is not English.
-3. Leave the middle pill on **Auto**, or tap it to lock Their language.
-4. Tap **Mic**.
-5. Speak a short sentence, then pause. The other person can answer in their language.
-6. Read the live text and listen for the spoken translation.
-7. Tap **Stop** when you are done.
+These languages are built in:
 
-If listening stops after the screen turns off, open Android Settings → Apps → Live Translator → Battery and choose **Unrestricted**.
+English, Spanish, French, German, Italian, Portuguese, Mandarin Chinese, Cantonese, Japanese, Korean, Arabic, Hindi, Russian, Swahili, Lingala, Kikongo, and Tshiluba.
+
+Mika speaks all of them. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the translated text stays on screen. Cantonese translation goes through Mandarin and then a Cantonese wording step. Kikongo and Tshiluba can be chosen as output languages. Whisper does not name those two languages when it listens, so speaking them may be heard as another language.
+
+Photo reading is not included in 2.0. Type the text instead.
+
+## Offline
+
+After install, Live Translator does not download models and does not use Google speech or translation services. Airplane mode works from the first conversation, once the first-open copy has finished.
+
+The only network use is the optional update check. On launch, at most once a day, and from **Menu > Check for updates**, the app asks GitHub whether a newer release exists. If the phone is offline, that check fails quietly and the translator keeps working. An update download is large, so Wi-Fi is recommended. The app checks the download against the published SHA-256 before it offers to install.
+
+## Support
+
+If Live Translator helps you, you can support Eli here:
+
+Donation link coming soon.
+
+## Credits
+
+- Speech recognition: Whisper base, OpenAI, MIT, run with sherpa-onnx, Apache-2.0.
+- Translation: M2M-100 418M, Meta, MIT, plus Helsinki-NLP Opus-MT models, Apache-2.0, for Lingala, Kikongo, and Tshiluba.
+- Translation runtime: CTranslate2, MIT, and SentencePiece, Apache-2.0.
+- Voice: Kokoro-82M, Apache-2.0, with the Jasmine voice. Mika is the only voice.
+- Pronunciation: eSpeak NG and the Jasmine language adapters, GPL-3.0-or-later. Commercial use is allowed. The corresponding source is in `third_party/mika-jasmine`.
+- Voice runtime: ONNX Runtime 1.22.0, MIT.
+
+No bundled piece is limited to non-commercial use. The full license list is in [NOTICE](NOTICE) and in the app under **Menu > About**. The app itself is GPL-3.0-or-later; see [LICENSE](LICENSE).
 
 ## Build from source
 
-You need JDK 17 and an Android SDK with platform 36.
+You need JDK 17 or newer, the Android SDK, and NDK 27.
 
 ```bash
-./gradlew test assembleRelease
+scripts/fetch-models.sh
+scripts/build-native.sh
+./gradlew :app:assembleRelease
 ```
 
-The signed APK is written to `app/build/outputs/apk/release/app-release.apk`.
+Model files and the signed APK stay out of git. See [RELEASING.md](RELEASING.md).

@@ -15,6 +15,8 @@ fun languageFlag(code: String): String = when (code) {
     "zh" -> "🇨🇳"
     "yue" -> "🇭🇰"
     "ln" -> "🇨🇩"
+    "kg" -> "🇨🇩"
+    "lua" -> "🇨🇩"
     "ja" -> "🇯🇵"
     "ko" -> "🇰🇷"
     "ar" -> "🇸🇦"

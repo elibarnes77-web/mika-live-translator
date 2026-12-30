@@ -1,0 +1,4 @@
+{
+  global: Java_io_lumavoice_soft_*;
+  local: *;
+};

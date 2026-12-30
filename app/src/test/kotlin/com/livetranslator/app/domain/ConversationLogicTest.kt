@@ -122,12 +122,13 @@ class ConversationLogicTest {
     @Test
     fun mapsSpeechAliasesOntoTranslateCodes() {
         assertEquals("zh", Languages.normalize("cmn-Hans-CN"))
-        assertEquals("he", Languages.normalize("iw-IL"))
-        assertEquals("tl", Languages.normalize("fil-PH"))
-        assertEquals("no", Languages.known("nb-NO")?.code)
         assertEquals("yue", Languages.normalize("zh-HK"))
+        assertEquals("kg", Languages.normalize("kg-CD"))
+        assertEquals("lua", Languages.normalize("lua-CD"))
         assertEquals("yue", Languages.normalize("yue-Hant-HK"))
         assertEquals("ln", Languages.normalize("lin"))
+        assertEquals("en", Languages.normalize("<|en|>"))
+        assertEquals("es", Languages.normalize("<|es|>"))
         assertEquals("zh", Languages.translateCode("yue"))
     }
 

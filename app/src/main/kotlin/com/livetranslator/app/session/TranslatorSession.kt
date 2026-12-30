@@ -23,12 +23,10 @@ import com.livetranslator.app.domain.VadEvent
 import com.livetranslator.app.speech.SpeechEngine
 import com.livetranslator.app.speech.SpeechResult
 import android.graphics.Bitmap
-import com.livetranslator.app.offline.LingalaPack
-import com.livetranslator.app.speech.LingalaAsr
-import com.livetranslator.app.translate.LingalaTranslator
-import com.livetranslator.app.translate.OnDeviceTranslator
+import com.livetranslator.app.models.ModelStore
+import com.livetranslator.app.speech.WhisperEngine
+import com.livetranslator.app.translate.BundledTranslator
 import com.livetranslator.app.translate.TextReader
-import com.livetranslator.app.tts.LingalaTts
 import com.livetranslator.app.tts.MikaLanguages
 import com.livetranslator.app.tts.MikaSpeaker
 import com.livetranslator.app.tts.SpeakResult
@@ -53,12 +51,10 @@ class TranslatorSession(
     private val appContext = context.applicationContext
     private val prefs = PreferencesStore(appContext)
     private val router = AudioRouter(appContext)
-    private val speech = SpeechEngine(appContext)
-    private val lingalaPack = LingalaPack(appContext)
-    private val lingalaTranslator = LingalaTranslator(lingalaPack)
-    private val lingalaAsr = LingalaAsr(lingalaPack)
-    private val lingalaTts = LingalaTts(lingalaPack)
-    private val translator = OnDeviceTranslator(lingalaTranslator)
+    private val models = ModelStore(appContext)
+    private val whisper = WhisperEngine(models)
+    private val speech = SpeechEngine(appContext, whisper)
+    private val translator = BundledTranslator(models)
     private val textReader = TextReader()
     private val player = SpeechPlayer(appContext)
     private val mika = MikaSpeaker(appContext)
@@ -153,8 +149,8 @@ class TranslatorSession(
     fun start() {
         if (loopJob?.isActive == true) return
         lastDetectedCode = null
-        if (!speech.isAvailable()) {
-            fail("Speech recognition is not available on this phone.")
+        if (!models.ready()) {
+            fail("Offline models are still being prepared.")
             return
         }
         _state.update {
@@ -195,9 +191,7 @@ class TranslatorSession(
         player.shutdown()
         mika.shutdown()
         translator.close()
-        lingalaTranslator.close()
-        lingalaAsr.close()
-        lingalaTts.stop()
+        whisper.close()
         textReader.close()
     }
 
@@ -324,7 +318,7 @@ class TranslatorSession(
                 _state.update { it.copy(status = status, phase = SessionPhase.PREPARING) }
             }
         } catch (error: Exception) {
-            fail(friendlyError(error, "Need internet once to download language packs."))
+            fail(friendlyError(error, "Could not start offline translation."))
             return
         }
 
@@ -440,7 +434,7 @@ class TranslatorSession(
             }
         }
         if (result.isFinal) bargeIn = false
-        val heard = maybeLingala(result)
+        val heard = result
         if (!heard.isFinal && heard.text == lastPartialText) return
         lastPartialText = if (heard.isFinal) "" else heard.text
         if (currentUtterance == 0L) {
@@ -475,7 +469,7 @@ class TranslatorSession(
             Log.e(TAG, "Translation failed", error)
             _state.update {
                 it.copy(
-                    error = "Could not translate that phrase. Check that language packs finished downloading.",
+                    error = "Could not translate that phrase.",
                     status = "Translation failed",
                 )
             }
@@ -524,19 +518,6 @@ class TranslatorSession(
         if (heard.isFinal) {
             currentUtterance = 0L
             spokenClauses.clear()
-        }
-    }
-
-    private suspend fun maybeLingala(result: SpeechResult): SpeechResult {
-        if (!result.isFinal || !lingalaPack.hearReady()) return result
-        val pcm = speech.takeUtterance() ?: return result
-        val lingalaText = withContext(Dispatchers.Default) {
-            runCatching { lingalaAsr.recognize(pcm) }.getOrDefault("")
-        }
-        return if (ConversationLogic.preferLingalaTranscript(result.text, lingalaText, result.languageCode)) {
-            result.copy(text = lingalaText, languageCode = "ln")
-        } else {
-            result
         }
     }
 
@@ -604,20 +585,21 @@ class TranslatorSession(
         return decision
     }
 
-    private fun outputPlaying(): Boolean = player.isPlaying || mika.isPlaying || lingalaTts.isPlaying
+    private fun outputPlaying(): Boolean = player.isPlaying || mika.isPlaying
 
     private fun stopPlayback() {
         player.stop()
         mika.stop()
-        lingalaTts.stop()
     }
 
     private suspend fun ensureConversationPacks(pair: LanguagePair, onStatus: (String) -> Unit) {
+        withContext(Dispatchers.IO) {
+            if (!models.ready()) models.install { message, _ -> onStatus(message) }
+            whisper.prepare()
+            translator.prepare()
+        }
         val outgoing = _state.value.theirOverride ?: pair.theirs
         translator.ensurePair(pair.mine, outgoing, onStatus)
-        if (pair.theirs.code != outgoing.code && pair.theirs.code != pair.mine.code) {
-            translator.ensurePair(pair.mine, pair.theirs, onStatus)
-        }
     }
 
     private suspend fun speakOutput(text: String, languageTag: String, sink: SpeakerSink): SpeakResult {
@@ -681,9 +663,8 @@ class TranslatorSession(
     private fun friendlyError(error: Exception, fallback: String): String {
         val message = error.message.orEmpty()
         return when {
-            message.contains("network", ignoreCase = true) ||
-                message.contains("download", ignoreCase = true) ->
-                "Connect to the internet once so language packs can download."
+            message.contains("model", ignoreCase = true) ->
+                "Offline models are not ready yet."
             else -> fallback
         }
     }

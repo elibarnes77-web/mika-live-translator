@@ -11,3 +11,18 @@
 local.properties
 keystore/
 dist/
+*.apk
+*.apk.sha256
+*.aab
+
+# Offline models are fetched at build time. Several files are over GitHub's 100 MB limit.
+/models/
+/.model-cache/
+/.native-src/
+
+# Native libraries produced by scripts/build-native.sh
+/app/src/main/cpp/prebuilt/
+/app/src/main/jniLibs/arm64-v8a/libctranslate2.so
+/app/src/main/jniLibs/arm64-v8a/libomp.so
+/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+/app/src/main/jniLibs/arm64-v8a/libltmt.so

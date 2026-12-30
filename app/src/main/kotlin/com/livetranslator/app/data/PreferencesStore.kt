@@ -48,12 +48,19 @@ class PreferencesStore(context: Context) {
         prefs.edit().putString(KEY_THEIR_OVERRIDE, language?.code ?: AUTO).apply()
     }
 
+    fun lastUpdateCheckMs(): Long = prefs.getLong(KEY_UPDATE_CHECK, 0L)
+
+    fun saveUpdateCheckMs(now: Long) {
+        prefs.edit().putLong(KEY_UPDATE_CHECK, now).apply()
+    }
+
     companion object {
         private const val PREFS = "live_translator"
         private const val KEY_MINE = "mine"
         private const val KEY_THEIRS = "theirs"
         private const val KEY_MODE = "mode"
         private const val KEY_THEIR_OVERRIDE = "their_override"
+        private const val KEY_UPDATE_CHECK = "update_check_ms"
         private const val AUTO = "auto"
     }
 }

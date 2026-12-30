@@ -3,8 +3,10 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Internet is used only by the optional GitHub update check and download. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -19,18 +21,6 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.TTS_SERVICE" />
-        </intent>
-        <intent>
-            <action android:name="android.speech.tts.engine.INSTALL_TTS_DATA" />
-        </intent>
-        <intent>
-            <action android:name="android.settings.VOICE_INPUT_SETTINGS" />
-        </intent>
-    </queries>
-
     <application
         android:name=".LiveTranslatorApp"
         android:allowBackup="true"
@@ -40,9 +30,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.LiveTranslator"
         android:usesCleartextTraffic="false">
-        <meta-data
-            android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="ocr" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -57,5 +44,14 @@
             android:name=".service.TranslatorForegroundService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>
