@@ -1,0 +1,38 @@
+package com.livetranslator.app.data
+
+import android.content.Context
+import com.livetranslator.app.domain.AudioMode
+import com.livetranslator.app.domain.LanguagePair
+import com.livetranslator.app.domain.Languages
+
+class PreferencesStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun loadPair(): LanguagePair = LanguagePair(
+        mine = Languages.byCode(prefs.getString(KEY_MINE, Languages.english.code) ?: Languages.english.code),
+        theirs = Languages.byCode(prefs.getString(KEY_THEIRS, Languages.spanish.code) ?: Languages.spanish.code),
+    )
+
+    fun savePair(pair: LanguagePair) {
+        prefs.edit()
+            .putString(KEY_MINE, pair.mine.code)
+            .putString(KEY_THEIRS, pair.theirs.code)
+            .apply()
+    }
+
+    fun loadModeOverride(): AudioMode {
+        val raw = prefs.getString(KEY_MODE, AudioMode.AUTO.name) ?: AudioMode.AUTO.name
+        return runCatching { AudioMode.valueOf(raw) }.getOrDefault(AudioMode.AUTO)
+    }
+
+    fun saveModeOverride(mode: AudioMode) {
+        prefs.edit().putString(KEY_MODE, mode.name).apply()
+    }
+
+    companion object {
+        private const val PREFS = "live_translator"
+        private const val KEY_MINE = "mine"
+        private const val KEY_THEIRS = "theirs"
+        private const val KEY_MODE = "mode"
+    }
+}

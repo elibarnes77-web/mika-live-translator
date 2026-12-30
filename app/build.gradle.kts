@@ -1,0 +1,90 @@
+plugins {
+  alias(libs.plugins.android.application)
+  alias(libs.plugins.compose.compiler)
+}
+
+android {
+  namespace = "com.livetranslator.app"
+  compileSdk = 36
+  defaultConfig {
+    applicationId = "com.livetranslator.app"
+    minSdk = 31
+    targetSdk = 36
+    versionCode = 1
+    versionName = "1.0"
+  }
+
+  signingConfigs {
+    create("release") {
+      val keystore = rootProject.file("keystore/livetranslator.jks")
+      if (keystore.exists()) {
+        storeFile = keystore
+        storePassword = "livetranslator"
+        keyAlias = "livetranslator"
+        keyPassword = "livetranslator"
+      }
+    }
+  }
+
+  buildTypes {
+    release {
+      isMinifyEnabled = false
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      val releaseSigning = signingConfigs.getByName("release")
+      signingConfig = if (releaseSigning.storeFile?.exists() == true) {
+        releaseSigning
+      } else {
+        signingConfigs.getByName("debug")
+      }
+    }
+  }
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
+  buildFeatures {
+    compose = true
+    aidl = false
+    buildConfig = false
+    shaders = false
+  }
+
+  packaging {
+    resources {
+      excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+  }
+
+  testOptions {
+    unitTests.isReturnDefaultValues = true
+  }
+}
+
+kotlin {
+  jvmToolchain(17)
+}
+
+dependencies {
+  val composeBom = platform(libs.androidx.compose.bom)
+  implementation(composeBom)
+
+  implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.lifecycle.runtime.ktx)
+  implementation(libs.androidx.lifecycle.runtime.compose)
+  implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.lifecycle.service)
+  implementation(libs.androidx.activity.compose)
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.kotlinx.coroutines.play.services)
+
+  implementation(libs.androidx.compose.ui)
+  implementation(libs.androidx.compose.ui.tooling.preview)
+  implementation(libs.androidx.compose.material3)
+  debugImplementation(libs.androidx.compose.ui.tooling)
+
+  implementation(libs.mlkit.translate)
+  implementation(libs.mlkit.language.id)
+
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
+}
