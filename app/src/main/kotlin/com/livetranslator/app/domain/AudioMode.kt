@@ -93,4 +93,30 @@ object AudioModeResolver {
 
     fun startingTurn(mode: AudioMode): ConversationTurn =
         if (mode == AudioMode.BOTH) ConversationTurn.YOU else ConversationTurn.OPEN
+
+    fun liveMics(mode: AudioMode): List<MicSource> = when (mode) {
+        AudioMode.PHONE, AudioMode.AUTO -> listOf(MicSource.PHONE)
+        AudioMode.BUDS -> listOf(MicSource.BUDS)
+        AudioMode.BOTH -> listOf(MicSource.BUDS, MicSource.PHONE)
+    }
+
+    fun liveSpeaker(mode: AudioMode, pair: LanguagePair, spokenLanguageCode: String?): SpeakerSink {
+        return when (mode) {
+            AudioMode.PHONE, AudioMode.AUTO -> SpeakerSink.PHONE
+            AudioMode.BUDS -> SpeakerSink.BUDS
+            AudioMode.BOTH -> {
+                val spoken = Languages.normalize(spokenLanguageCode)
+                if (spoken == pair.theirs.code) SpeakerSink.BUDS else SpeakerSink.PHONE
+            }
+        }
+    }
+
+    fun turnForLanguage(pair: LanguagePair, spokenLanguageCode: String?): ConversationTurn {
+        val spoken = Languages.normalize(spokenLanguageCode) ?: return ConversationTurn.OPEN
+        return when (spoken) {
+            pair.mine.code -> ConversationTurn.YOU
+            pair.theirs.code -> ConversationTurn.THEM
+            else -> ConversationTurn.OPEN
+        }
+    }
 }

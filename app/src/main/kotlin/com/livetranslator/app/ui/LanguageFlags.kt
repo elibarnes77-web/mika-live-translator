@@ -1,0 +1,25 @@
+package com.livetranslator.app.ui
+
+fun languageFlag(code: String): String = when (code) {
+    "en" -> "🇺🇸"
+    "es" -> "🇪🇸"
+    "fr" -> "🇫🇷"
+    "de" -> "🇩🇪"
+    "it" -> "🇮🇹"
+    "pt" -> "🇧🇷"
+    "zh" -> "🇨🇳"
+    "ja" -> "🇯🇵"
+    "ko" -> "🇰🇷"
+    "ar" -> "🇸🇦"
+    "hi" -> "🇮🇳"
+    "ru" -> "🇷🇺"
+    "nl" -> "🇳🇱"
+    "pl" -> "🇵🇱"
+    "tr" -> "🇹🇷"
+    "vi" -> "🇻🇳"
+    "th" -> "🇹🇭"
+    "id" -> "🇮🇩"
+    "uk" -> "🇺🇦"
+    "sv" -> "🇸🇪"
+    else -> "🌐"
+}

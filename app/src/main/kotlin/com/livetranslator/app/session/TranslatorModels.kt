@@ -14,6 +14,13 @@ enum class SessionPhase {
     ERROR,
 }
 
+data class ConversationLine(
+    val id: Long,
+    val turn: ConversationTurn,
+    val original: String,
+    val translation: String,
+)
+
 data class TranslatorUiState(
     val pair: LanguagePair = LanguagePair(Languages.english, Languages.spanish),
     val modeOverride: AudioMode = AudioMode.AUTO,
@@ -29,4 +36,9 @@ data class TranslatorUiState(
     val lastHeardLanguage: String = "",
     val lastTranslationLanguage: String = "",
     val error: String? = null,
+    val interrupted: Boolean = false,
+    val needsVoiceInstall: Boolean = false,
+    val voiceMessage: String? = null,
+    val voiceLevel: Float = 0f,
+    val lines: List<ConversationLine> = emptyList(),
 )

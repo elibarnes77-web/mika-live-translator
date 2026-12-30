@@ -1,12 +1,8 @@
 package com.livetranslator.app.speech
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.media.AudioDeviceInfo
 import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -15,129 +11,152 @@ import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.livetranslator.app.audio.ContinuousCapture
 import com.livetranslator.app.domain.Languages
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
+import com.livetranslator.app.domain.MicSource
+import com.livetranslator.app.domain.VadEvent
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
 
 data class SpeechResult(
     val text: String,
     val languageCode: String?,
+    val isFinal: Boolean,
 )
 
 class SpeechEngine(context: Context) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val capture = ContinuousCapture()
     private var recognizer: SpeechRecognizer? = null
-    private var recorder: AudioRecord? = null
+    private var readPipe: ParcelFileDescriptor? = null
     private var writePipe: ParcelFileDescriptor? = null
-    private val capturing = AtomicBoolean(false)
+    private var pipeOut: ParcelFileDescriptor.AutoCloseOutputStream? = null
+    private val sessionOpen = AtomicBoolean(false)
+    private val running = AtomicBoolean(false)
+    private var allowedTags: List<String> = emptyList()
+    private var languageTag: String? = null
+
+    var onPartial: ((SpeechResult) -> Unit)? = null
+    var onFinal: ((SpeechResult) -> Unit)? = null
+    var onVad: ((MicSource, VadEvent, Float) -> Unit)? = null
+    var onLevel: ((Float) -> Unit)? = null
 
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(appContext)
 
-    suspend fun listen(
+    fun start(
+        mics: List<Pair<MicSource, android.media.AudioDeviceInfo?>>,
         languageTag: String?,
         allowedTags: List<String>,
-        preferredMic: AudioDeviceInfo?,
-        onPartial: (String) -> Unit,
-        onReady: () -> Unit,
-    ): SpeechResult = withContext(Dispatchers.Main) {
-        stopInternal()
-        suspendCancellableCoroutine { cont ->
-            val speechRecognizer = createRecognizer()
-            recognizer = speechRecognizer
-            val finished = AtomicBoolean(false)
+    ): Boolean {
+        this.languageTag = languageTag
+        this.allowedTags = allowedTags
+        capture.onVad = { source, event, rms -> onVad?.invoke(source, event, rms) }
+        capture.onLevel = { rms -> onLevel?.invoke(rms) }
+        if (!capture.start(mics)) return false
+        running.set(true)
+        mainHandler.post { startRecognizerSession() }
+        return true
+    }
 
-            fun finish(result: SpeechResult) {
-                if (!finished.compareAndSet(false, true)) return
-                stopInternal()
-                if (cont.isActive) cont.resume(result)
-            }
+    fun setTtsPlaying(playing: Boolean) {
+        capture.ttsPlaying = playing
+        if (!playing) capture.bargeInActive = false
+    }
 
-            speechRecognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = onReady()
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-
-                override fun onPartialResults(partialResults: Bundle?) {
-                    val text = firstResult(partialResults) ?: return
-                    onPartial(text)
-                }
-
-                override fun onResults(results: Bundle?) {
-                    val text = firstResult(results).orEmpty()
-                    val lang = detectedLanguage(results)
-                    finish(SpeechResult(text, lang))
-                }
-
-                override fun onError(error: Int) {
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH ||
-                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                        error == SpeechRecognizer.ERROR_CLIENT
-                    ) {
-                        finish(SpeechResult("", null))
-                    } else {
-                        finish(SpeechResult("", null))
-                    }
-                }
-
-                override fun onLanguageDetection(results: Bundle) = Unit
-            })
-
-            val intent = buildIntent(languageTag, allowedTags)
-            val piped = startPipedCapture(intent, preferredMic)
-            if (!piped) {
-                speechRecognizer.startListening(buildIntent(languageTag, allowedTags))
-            }
-
-            cont.invokeOnCancellation { stop() }
-        }
+    fun markBargeIn() {
+        capture.bargeInActive = true
     }
 
     fun stop() {
-        mainHandler.post { stopInternal() }
+        running.set(false)
+        sessionOpen.set(false)
+        mainHandler.post {
+            runCatching { recognizer?.cancel() }
+            runCatching { recognizer?.destroy() }
+            recognizer = null
+            closePipe()
+        }
+        capture.stop()
     }
 
-    fun destroy() {
-        mainHandler.post {
-            stopInternal()
-            recognizer?.destroy()
-            recognizer = null
+    fun destroy() = stop()
+
+    private fun startRecognizerSession() {
+        if (!captureRunning()) return
+        closePipe()
+        val speechRecognizer = createRecognizer()
+        recognizer = speechRecognizer
+        speechRecognizer.setRecognitionListener(listener)
+        val intent = buildIntent()
+        val piped = attachPipe(intent)
+        sessionOpen.set(true)
+        speechRecognizer.startListening(if (piped) intent else buildIntent())
+        if (!piped) {
+            // Recognizer owns the mic if piping is unavailable; capture still drives VAD.
         }
+    }
+
+    private val listener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) = Unit
+        override fun onBeginningOfSpeech() = Unit
+        override fun onRmsChanged(rmsdB: Float) = Unit
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+        override fun onEndOfSpeech() = Unit
+        override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        override fun onLanguageDetection(results: Bundle) = Unit
+
+        override fun onPartialResults(partialResults: Bundle?) {
+            val text = firstResult(partialResults) ?: return
+            onPartial?.invoke(SpeechResult(text, detectedLanguage(partialResults), isFinal = false))
+        }
+
+        override fun onResults(results: Bundle?) {
+            val text = firstResult(results).orEmpty()
+            onFinal?.invoke(SpeechResult(text, detectedLanguage(results), isFinal = true))
+            restartSoon()
+        }
+
+        override fun onError(error: Int) {
+            onFinal?.invoke(SpeechResult("", null, isFinal = true))
+            restartSoon()
+        }
+    }
+
+    private fun restartSoon() {
+        sessionOpen.set(false)
+        closePipe()
+        mainHandler.postDelayed({
+            if (captureRunning()) startRecognizerSession()
+        }, 80)
     }
 
     private fun createRecognizer(): SpeechRecognizer {
         recognizer?.destroy()
-        val created = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+        return if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
             runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext) }.getOrElse {
                 SpeechRecognizer.createSpeechRecognizer(appContext)
             }
         } else {
             SpeechRecognizer.createSpeechRecognizer(appContext)
         }
-        recognizer = created
-        return created
     }
 
-    private fun buildIntent(languageTag: String?, allowedTags: List<String>): Intent {
+    private fun buildIntent(): Intent {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 500)
             if (!languageTag.isNullOrBlank()) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
             }
             if (allowedTags.size >= 2) {
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, ArrayList(allowedTags))
-                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_QUICK_RESPONSE)
                 putStringArrayListExtra(
                     RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
                     ArrayList(allowedTags),
@@ -146,92 +165,41 @@ class SpeechEngine(context: Context) {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun startPipedCapture(intent: Intent, preferredMic: AudioDeviceInfo?): Boolean {
-        val speechRecognizer = recognizer ?: return false
+    private fun attachPipe(intent: Intent): Boolean {
         return try {
             val pipe = ParcelFileDescriptor.createPipe()
-            val readSide = pipe[0]
-            val writeSide = pipe[1]
-            writePipe = writeSide
-            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, readSide)
+            readPipe = pipe[0]
+            writePipe = pipe[1]
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
             intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
-            speechRecognizer.startListening(intent)
-
-            val minBuf = AudioRecord.getMinBufferSize(
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-            )
-            val record = AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SAMPLE_RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                        .build(),
-                )
-                .setBufferSizeInBytes(maxOf(minBuf * 4, SAMPLE_RATE * 2))
-                .build()
-            if (preferredMic != null) {
-                record.preferredDevice = preferredMic
-            }
-            recorder = record
-            capturing.set(true)
-            record.startRecording()
-            Thread({
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-                val buffer = ByteArray(3200)
-                val output = ParcelFileDescriptor.AutoCloseOutputStream(writeSide)
-                try {
-                    while (capturing.get()) {
-                        val read = record.read(buffer, 0, buffer.size)
-                        if (read > 0) {
-                            output.write(buffer, 0, read)
-                        } else if (read < 0) {
-                            break
-                        }
-                    }
-                } catch (_: Exception) {
-                } finally {
-                    runCatching { output.close() }
-                }
-            }, "lt-mic").start()
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, ContinuousCapture.SAMPLE_RATE)
+            pipeOut = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
+            capture.attachSink(pipeOut)
             true
         } catch (_: Exception) {
-            stopCaptureOnly()
+            closePipe()
             false
         }
     }
 
-    private fun stopInternal() {
-        runCatching { recognizer?.stopListening() }
-        runCatching { recognizer?.cancel() }
-        stopCaptureOnly()
-    }
-
-    private fun stopCaptureOnly() {
-        capturing.set(false)
-        runCatching { recorder?.stop() }
-        runCatching { recorder?.release() }
-        recorder = null
+    private fun closePipe() {
+        capture.attachSink(null)
+        runCatching { pipeOut?.close() }
+        pipeOut = null
+        runCatching { readPipe?.close() }
         runCatching { writePipe?.close() }
+        readPipe = null
         writePipe = null
     }
+
+    private fun captureRunning(): Boolean = running.get()
 
     private fun firstResult(bundle: Bundle?): String? =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun detectedLanguage(bundle: Bundle?): String? {
-        val raw = bundle?.getString(SpeechRecognizer.DETECTED_LANGUAGE)
-            ?: bundle?.getString("language")
+        val raw = bundle?.getString(SpeechRecognizer.DETECTED_LANGUAGE) ?: bundle?.getString("language")
         return Languages.normalize(raw)
-    }
-
-    companion object {
-        private const val SAMPLE_RATE = 16000
     }
 }

@@ -16,7 +16,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livetranslator.app.service.TranslatorForegroundService
@@ -34,6 +36,7 @@ class MainActivity : ComponentActivity() {
             LiveTranslatorTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val state by viewModel.state.collectAsStateWithLifecycle()
+                    val scope = rememberCoroutineScope()
                     val permissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestMultiplePermissions(),
                     ) { grants ->
@@ -70,6 +73,10 @@ class MainActivity : ComponentActivity() {
                         onPickMine = viewModel::setMine,
                         onPickTheirs = viewModel::setTheirs,
                         onCycleMode = viewModel::cycleMode,
+                        onTestVoice = { scope.launch { viewModel.testVoice() } },
+                        onFixVoice = {
+                            runCatching { startActivity(viewModel.voiceInstallIntent()) }
+                        },
                     )
                 }
             }

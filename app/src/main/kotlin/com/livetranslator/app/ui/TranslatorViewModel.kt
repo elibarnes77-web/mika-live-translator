@@ -37,4 +37,8 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
     fun clearError() {
         session.clearUiError()
     }
+
+    suspend fun testVoice() = session.testVoice()
+
+    fun voiceInstallIntent() = session.voiceInstallIntent()
 }

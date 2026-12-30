@@ -47,7 +47,9 @@ class OnDeviceTranslator {
 
     suspend fun translate(text: String, source: AppLanguage, target: AppLanguage): String {
         if (source.code == target.code) return text
-        return client(source.code, target.code).translate(text).await()
+        val translated = client(source.code, target.code).translate(text).await().trim()
+        if (translated.isEmpty()) error("Translation came back empty.")
+        return translated
     }
 
     fun close() {

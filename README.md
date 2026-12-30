@@ -1,6 +1,8 @@
 # Live Translator
 
-A simple Android app that listens, translates, and speaks the translation out loud. Built for a Galaxy S23 Ultra with optional Galaxy Buds.
+A simple Android app that listens, translates, and speaks the translation out loud. Built for a Galaxy S23 Ultra with optional Galaxy Buds. Version 1.1 installs over version 1.0.
+
+Version 1.1 keeps listening while a translation is spoken. If someone interrupts, it stops the current voice and translates the new speech. Spoken translations use the phone’s speech engine directly. Phone-speaker playback uses the call volume path so it can play even while the microphone is in communication mode. Buds playback uses media audio after leaving that mode. Tap **Test voice** if you do not hear speech. If a voice is missing, tap **Install voice**. If playback fails, the screen shows the reason.
 
 ## What it does
 
