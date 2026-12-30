@@ -106,17 +106,16 @@ object AudioModeResolver {
             AudioMode.BUDS -> SpeakerSink.BUDS
             AudioMode.BOTH -> {
                 val spoken = Languages.normalize(spokenLanguageCode)
-                if (spoken == pair.theirs.code) SpeakerSink.BUDS else SpeakerSink.PHONE
+                if (spoken != null && spoken != pair.mine.code) SpeakerSink.BUDS else SpeakerSink.PHONE
             }
         }
     }
 
     fun turnForLanguage(pair: LanguagePair, spokenLanguageCode: String?): ConversationTurn {
         val spoken = Languages.normalize(spokenLanguageCode) ?: return ConversationTurn.OPEN
-        return when (spoken) {
-            pair.mine.code -> ConversationTurn.YOU
-            pair.theirs.code -> ConversationTurn.THEM
-            else -> ConversationTurn.OPEN
+        return when {
+            spoken == pair.mine.code -> ConversationTurn.YOU
+            else -> ConversationTurn.THEM
         }
     }
 }

@@ -27,8 +27,10 @@ class PlaybackQueue(
 
     val pendingCount: Int get() = pending.size
 
+    @Synchronized
     fun snapshot(): List<SpeechChunk> = listOfNotNull(current) + pending
 
+    @Synchronized
     fun enqueue(chunk: SpeechChunk): List<SpeechChunk> {
         val dropped = mutableListOf<SpeechChunk>()
         val stale = pending.filter { it.utteranceId < chunk.utteranceId && !it.catchUp }
@@ -41,16 +43,33 @@ class PlaybackQueue(
         return dropped
     }
 
+    @Synchronized
     fun poll(): SpeechChunk? {
         if (current != null) return current
         current = pending.removeFirstOrNull()
         return current
     }
 
+    @Synchronized
     fun completeCurrent() {
         current = null
     }
 
+    @Synchronized
+    fun dropOlderThan(utteranceId: Long): List<SpeechChunk> {
+        val dropped = mutableListOf<SpeechChunk>()
+        val currentChunk = current
+        if (currentChunk != null && currentChunk.utteranceId < utteranceId) {
+            dropped += currentChunk
+            current = null
+        }
+        val stale = pending.filter { it.utteranceId < utteranceId }
+        pending.removeAll(stale.toSet())
+        dropped += stale
+        return dropped
+    }
+
+    @Synchronized
     fun interrupt(nowMs: Long): InterruptResult {
         val interrupted = current
         val dropped = pending.toList()
@@ -66,12 +85,14 @@ class PlaybackQueue(
         return InterruptResult(interrupted, dropped, catchUp)
     }
 
+    @Synchronized
     fun offerCatchUp(chunk: SpeechChunk?): List<SpeechChunk> {
         if (chunk == null) return emptyList()
         if (pending.any { it.utteranceId > chunk.utteranceId }) return listOf(chunk)
         return enqueue(chunk)
     }
 
+    @Synchronized
     fun clear() {
         pending.clear()
         current = null

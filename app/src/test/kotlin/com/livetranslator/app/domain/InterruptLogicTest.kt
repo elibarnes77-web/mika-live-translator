@@ -31,21 +31,13 @@ class InterruptLogicTest {
     }
 
     @Test
-    fun dropsRecognizerOutputWhileTtsIsPlayingUnlessBargedIn() {
-        assertTrue(
-            InterruptLogic.shouldDropTranscript(
-                heard = "wait a second",
-                recentlySpoken = emptyList(),
-                ttsPlaying = true,
-                bargeInActive = false,
-            ),
-        )
+    fun keepsNewSpeechHeardWhileTtsIsPlaying() {
         assertFalse(
             InterruptLogic.shouldDropTranscript(
                 heard = "wait a second",
-                recentlySpoken = emptyList(),
+                recentlySpoken = listOf("Where is the station?"),
                 ttsPlaying = true,
-                bargeInActive = true,
+                bargeInActive = false,
             ),
         )
     }

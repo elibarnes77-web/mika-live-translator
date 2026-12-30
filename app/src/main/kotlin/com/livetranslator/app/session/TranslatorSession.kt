@@ -9,17 +9,22 @@ import com.livetranslator.app.domain.AudioModeResolver
 import com.livetranslator.app.domain.ClauseSplitter
 import com.livetranslator.app.domain.ConversationLogic
 import com.livetranslator.app.domain.ConversationTurn
+import com.livetranslator.app.domain.EchoDetector
 import com.livetranslator.app.domain.InterruptLogic
+import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.domain.LanguagePair
 import com.livetranslator.app.domain.Languages
 import com.livetranslator.app.domain.MicSource
 import com.livetranslator.app.domain.PlaybackQueue
 import com.livetranslator.app.domain.SpeakerSink
 import com.livetranslator.app.domain.SpeechChunk
+import com.livetranslator.app.domain.SpokenClauses
 import com.livetranslator.app.domain.VadEvent
 import com.livetranslator.app.speech.SpeechEngine
 import com.livetranslator.app.speech.SpeechResult
+import android.graphics.Bitmap
 import com.livetranslator.app.translate.OnDeviceTranslator
+import com.livetranslator.app.translate.TextReader
 import com.livetranslator.app.tts.SpeechPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -41,6 +46,7 @@ class TranslatorSession(
     private val router = AudioRouter(appContext)
     private val speech = SpeechEngine(appContext)
     private val translator = OnDeviceTranslator()
+    private val textReader = TextReader()
     private val player = SpeechPlayer(appContext)
     private val queue = PlaybackQueue()
     private val events = Channel<SpeechResult>(Channel.BUFFERED)
@@ -57,9 +63,12 @@ class TranslatorSession(
     private var loopJob: Job? = null
     private var playbackJob: Job? = null
     private var currentUtterance = 0L
-    private var spokenPrefix = ""
+    private val spokenClauses = SpokenClauses()
     private val recentTts = ArrayDeque<String>()
     private var bargeIn = false
+    private var ttsStartedAtMs = 0L
+    private var lastPartialText = ""
+    private var lastDetectedCode: String? = null
 
     init {
         refreshDevices()
@@ -83,7 +92,16 @@ class TranslatorSession(
         _state.update { it.copy(pair = pair) }
     }
 
-    fun swapLanguages() = setPair(_state.value.pair.swapped())
+    fun setMine(language: AppLanguage) {
+        val partner = if (_state.value.pair.theirs.code == language.code) {
+            Languages.fallbackPartner(language)
+        } else {
+            _state.value.pair.theirs
+        }
+        prefs.saveMine(language)
+        prefs.savePartner(partner)
+        _state.update { it.copy(pair = LanguagePair(language, partner)) }
+    }
 
     fun showUiError(message: String) {
         _state.update { it.copy(error = message, status = message, phase = SessionPhase.ERROR) }
@@ -108,6 +126,7 @@ class TranslatorSession(
 
     fun start() {
         if (loopJob?.isActive == true) return
+        lastDetectedCode = null
         if (!speech.isAvailable()) {
             fail("Speech recognition is not available on this phone.")
             return
@@ -127,6 +146,7 @@ class TranslatorSession(
         player.stop()
         router.release()
         queue.clear()
+        lastDetectedCode = null
         _state.update {
             it.copy(
                 running = false,
@@ -135,6 +155,7 @@ class TranslatorSession(
                 liveTranscript = "",
                 interrupted = false,
                 voiceLevel = 0f,
+                detectedLanguageLabel = "Auto",
                 status = "Tap Start and just talk",
                 error = null,
             )
@@ -147,6 +168,93 @@ class TranslatorSession(
         speech.destroy()
         player.shutdown()
         translator.close()
+        textReader.close()
+    }
+
+    suspend fun translateTyped(text: String) {
+        translateExternal(text, ConversationTurn.YOU)
+    }
+
+    suspend fun translatePhoto(bitmap: Bitmap) {
+        try {
+            _state.update { it.copy(status = "Reading the photo…", error = null) }
+            translateExternal(textReader.read(bitmap), ConversationTurn.YOU)
+        } catch (error: Exception) {
+            Log.e(TAG, "Camera translation failed", error)
+            val message = error.message ?: "Could not read text from that photo."
+            _state.update { it.copy(status = message, error = message) }
+        }
+    }
+
+    suspend fun replay(line: ConversationLine) {
+        if (line.translation.isBlank()) return
+        val pair = _state.value.pair
+        val target = if (line.turn == ConversationTurn.THEM) pair.mine else pair.theirs
+        speakStandalone(line.translation, target.speechTag, SpeakerSink.PHONE)
+    }
+
+    private suspend fun translateExternal(text: String, turn: ConversationTurn) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        try {
+            player.prepare()
+            val pair = _state.value.pair
+            translator.ensurePair(pair.mine, pair.theirs) { status ->
+                _state.update { it.copy(status = status) }
+            }
+            val detected = translator.detectLanguage(trimmed)
+            val decision = rememberDecision(pair, detected)
+            val translated = translator.translate(trimmed, decision.source, decision.target)
+            val line = ConversationLine(
+                id = utteranceIds.incrementAndGet(),
+                turn = turn,
+                original = trimmed,
+                translation = translated,
+            )
+            _state.update {
+                it.copy(
+                    lines = (it.lines + line).takeLast(24),
+                    lastHeard = trimmed,
+                    lastTranslation = translated,
+                    status = "Translated",
+                    error = null,
+                )
+            }
+            speakStandalone(translated, decision.target.speechTag, SpeakerSink.PHONE)
+        } catch (error: Exception) {
+            Log.e(TAG, "Typed translation failed", error)
+            val message = friendlyError(error, error.message ?: "Could not translate that text.")
+            _state.update { it.copy(status = message, error = message) }
+        }
+    }
+
+    private suspend fun speakStandalone(text: String, languageTag: String, sink: SpeakerSink) {
+        val focused = router.prepareSpeaker(sink)
+        val result = player.speak(
+            text = text,
+            locale = Locale.forLanguageTag(languageTag),
+            attributes = router.speechAttributes(sink),
+            voiceCallVolume = router.usesVoiceCallVolume(sink),
+        )
+        if (_state.value.running) {
+            router.restoreListeningRoute(_state.value.effectiveMode != AudioMode.PHONE)
+            speech.ensureCapture()
+        } else {
+            router.release()
+        }
+        if (!result.spoken) {
+            val message = result.message
+                ?: if (!focused) "Could not get audio focus to play the translation."
+                else "Could not play the translation."
+            _state.update {
+                it.copy(
+                    needsVoiceInstall = result.needsVoiceInstall,
+                    voiceMessage = message,
+                    error = message,
+                    status = message,
+                )
+            }
+        }
     }
 
     suspend fun testVoice(): String {
@@ -193,7 +301,8 @@ class TranslatorSession(
     private suspend fun runLoop() {
         try {
             player.prepare()
-            translator.ensureModels(_state.value.pair) { status ->
+            val pair = _state.value.pair
+            translator.ensurePair(pair.mine, pair.theirs) { status ->
                 _state.update { it.copy(status = status, phase = SessionPhase.PREPARING) }
             }
         } catch (error: Exception) {
@@ -212,6 +321,15 @@ class TranslatorSession(
         }
         speech.onPartial = { events.trySend(it) }
         speech.onFinal = { events.trySend(it) }
+        speech.onLanguage = { code ->
+            val language = Languages.known(code)
+            if (language != null) {
+                _state.update { current ->
+                    if (!current.running) current
+                    else current.copy(detectedLanguageLabel = "Auto · ${language.nativeName}")
+                }
+            }
+        }
         speech.onVad = { _, event, rms -> onVad(event, rms) }
         speech.onLevel = { rms ->
             val level = (rms / 3500f).coerceIn(0f, 1f)
@@ -221,8 +339,8 @@ class TranslatorSession(
         }
         if (!speech.start(
                 mics = mics,
-                languageTag = null,
-                allowedTags = listOf(snapshot.pair.mine.speechTag, snapshot.pair.theirs.speechTag),
+                languageTag = snapshot.pair.mine.speechTag,
+                allowedTags = Languages.speechTags(),
             )
         ) {
             fail("Could not start the microphone.")
@@ -233,14 +351,37 @@ class TranslatorSession(
 
         for (event in events) {
             if (!_state.value.running) break
-            handleSpeech(event)
+            handleSpeech(latestEvent(event))
         }
     }
+
+    private fun latestEvent(first: SpeechResult): SpeechResult {
+        var latest = first
+        if (latest.isFinal) return latest
+        while (true) {
+            val next = events.tryReceive().getOrNull() ?: break
+            if (next.isFinal) {
+                if (latest.text.isNotBlank() && latest.text != next.text) {
+                    pendingPartial = latest
+                }
+                return next
+            }
+            latest = next
+        }
+        return latest
+    }
+
+    private var pendingPartial: SpeechResult? = null
 
     private fun onVad(event: VadEvent, rms: Float) {
         val level = (rms / 3500f).coerceIn(0f, 1f)
         _state.update { it.copy(voiceLevel = if (event == VadEvent.SPEECH_END) 0f else level) }
-        val action = InterruptLogic.onVad(event, player.isPlaying, looksLikeEcho = false)
+        val looksLikeEcho = EchoDetector.looksLikeEcho(
+            ttsPlaying = player.isPlaying,
+            msSinceTtsStart = System.currentTimeMillis() - ttsStartedAtMs,
+            rms = rms,
+        )
+        val action = InterruptLogic.onVad(event, player.isPlaying, looksLikeEcho)
         when (action) {
             com.livetranslator.app.domain.InterruptAction.DUCK -> player.duck()
             com.livetranslator.app.domain.InterruptAction.STOP_AND_LISTEN -> {
@@ -262,21 +403,54 @@ class TranslatorSession(
     }
 
     private suspend fun handleSpeech(result: SpeechResult) {
+        pendingPartial?.let { partial ->
+            pendingPartial = null
+            if (partial.text.isNotBlank()) handleSpeech(partial)
+        }
         if (InterruptLogic.shouldDropTranscript(result.text, recentTts.toList(), player.isPlaying, bargeIn)) {
             if (result.isFinal) bargeIn = false
             return
         }
+        if (player.isPlaying && !bargeIn) {
+            bargeIn = true
+            speech.markBargeIn()
+            player.stop()
+            val interrupted = queue.interrupt(System.currentTimeMillis())
+            queue.offerCatchUp(interrupted.catchUp)
+            _state.update {
+                it.copy(interrupted = true, phase = SessionPhase.LISTENING, status = "Interrupted — listening")
+            }
+        }
         if (result.isFinal) bargeIn = false
-        if (currentUtterance == 0L || result.isFinal.not() && spokenPrefix.isEmpty() && _state.value.liveTranscript.isEmpty()) {
+        if (!result.isFinal && result.text == lastPartialText) return
+        lastPartialText = if (result.isFinal) "" else result.text
+        if (currentUtterance == 0L) {
             currentUtterance = utteranceIds.incrementAndGet()
-            spokenPrefix = ""
+            spokenClauses.clear()
+            val dropped = queue.dropOlderThan(currentUtterance)
+            if (dropped.isNotEmpty() && player.isPlaying) player.stop()
         }
         val pair = _state.value.pair
-        val detected = result.languageCode ?: translator.detectLanguage(pair, result.text)
-        val decision = ConversationLogic.decide(pair, detected, null)
-        val turn = AudioModeResolver.turnForLanguage(pair, decision.spokenLanguageCode)
-        val sink = AudioModeResolver.liveSpeaker(_state.value.effectiveMode, pair, decision.spokenLanguageCode)
+        val transcriptCode = try {
+            translator.detectLanguage(result.text)
+        } catch (error: Exception) {
+            Log.w(TAG, "Transcript language ID failed", error)
+            null
+        }
+        val detected = ConversationLogic.chooseSpokenLanguage(
+            recognizerCode = result.languageCode,
+            transcriptCode = transcriptCode,
+            myLanguage = pair.mine,
+            transcript = result.text,
+            lastDetected = lastDetectedCode,
+        )
+        val decision = rememberDecision(pair, detected)
+        val turn = decision.turn
+        val sink = AudioModeResolver.liveSpeaker(_state.value.effectiveMode, _state.value.pair, decision.spokenLanguageCode)
         val translated = try {
+            translator.ensurePair(decision.source, decision.target) { status ->
+                _state.update { it.copy(status = status) }
+            }
             translator.translate(result.text, decision.source, decision.target)
         } catch (error: Exception) {
             Log.e(TAG, "Translation failed", error)
@@ -313,8 +487,8 @@ class TranslatorSession(
             )
         }
         if (translated.isNullOrBlank()) return
-        val (ready, rest) = ClauseSplitter.completedClauses(translated, result.isFinal)
-        val fresh = ready.filter { !spokenPrefix.contains(it) }
+        val (ready, _) = ClauseSplitter.completedClauses(translated, result.isFinal)
+        val fresh = spokenClauses.takeFresh(ready)
         fresh.forEachIndexed { index, clause ->
             queue.enqueue(
                 SpeechChunk(
@@ -327,11 +501,10 @@ class TranslatorSession(
                     createdAtMs = System.currentTimeMillis(),
                 ),
             )
-            spokenPrefix += clause
         }
         if (result.isFinal) {
             currentUtterance = 0L
-            spokenPrefix = rest
+            spokenClauses.clear()
         }
     }
 
@@ -349,7 +522,9 @@ class TranslatorSession(
 
     private suspend fun speakChunk(chunk: SpeechChunk) {
         speech.setTtsPlaying(true)
+        ttsStartedAtMs = System.currentTimeMillis()
         val focused = router.prepareSpeaker(chunk.sink)
+        speech.ensureCapture()
         _state.update {
             it.copy(
                 phase = SessionPhase.SPEAKING,
@@ -365,6 +540,7 @@ class TranslatorSession(
         rememberSpoken(chunk.text)
         speech.setTtsPlaying(false)
         router.restoreListeningRoute(_state.value.effectiveMode != AudioMode.PHONE)
+        speech.ensureCapture()
         if (!result.spoken) {
             val message = result.message
                 ?: if (!focused) "Could not get audio focus to play the translation."
@@ -383,6 +559,24 @@ class TranslatorSession(
         } else if (!focused) {
             Log.w(TAG, "Spoke without audio focus")
         }
+    }
+
+    private fun rememberDecision(
+        pair: LanguagePair,
+        detected: String?,
+    ): com.livetranslator.app.domain.TranslationDecision {
+        val decision = ConversationLogic.decide(pair.mine, pair.theirs, detected)
+        lastDetectedCode = decision.spokenLanguageCode
+        if (decision.partnerLanguage.code != pair.theirs.code) {
+            prefs.savePartner(decision.partnerLanguage)
+        }
+        _state.update {
+            it.copy(
+                pair = it.pair.copy(theirs = decision.partnerLanguage),
+                detectedLanguageLabel = "Auto · ${decision.source.nativeName}",
+            )
+        }
+        return decision
     }
 
     private fun rememberSpoken(text: String) {

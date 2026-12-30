@@ -1,6 +1,7 @@
 package com.livetranslator.app.data
 
 import android.content.Context
+import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.domain.AudioMode
 import com.livetranslator.app.domain.LanguagePair
 import com.livetranslator.app.domain.Languages
@@ -12,6 +13,14 @@ class PreferencesStore(context: Context) {
         mine = Languages.byCode(prefs.getString(KEY_MINE, Languages.english.code) ?: Languages.english.code),
         theirs = Languages.byCode(prefs.getString(KEY_THEIRS, Languages.spanish.code) ?: Languages.spanish.code),
     )
+
+    fun saveMine(language: AppLanguage) {
+        prefs.edit().putString(KEY_MINE, language.code).apply()
+    }
+
+    fun savePartner(language: AppLanguage) {
+        prefs.edit().putString(KEY_THEIRS, language.code).apply()
+    }
 
     fun savePair(pair: LanguagePair) {
         prefs.edit()

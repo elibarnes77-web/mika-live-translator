@@ -1,16 +1,11 @@
 package com.livetranslator.app.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,7 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -56,9 +56,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.domain.AudioMode
 import com.livetranslator.app.domain.ConversationTurn
@@ -67,22 +69,29 @@ import com.livetranslator.app.session.ConversationLine
 import com.livetranslator.app.session.SessionPhase
 import com.livetranslator.app.session.TranslatorUiState
 import com.livetranslator.app.ui.theme.LiveTranslatorTheme
-import com.livetranslator.app.ui.theme.Space
+import kotlin.math.PI
+import kotlin.math.sin
 
-private enum class LanguageSide { MINE, THEIRS }
+private val BlueBubble = Color(0xFF2F6BFF)
+private val GreenBubble = Color(0xFF2FBF71)
+private val Cyan = Color(0xFF3DDCFF)
+private val Magenta = Color(0xFFE14BFF)
 
 @Composable
 fun TranslatorScreen(
     state: TranslatorUiState,
     onStartStop: () -> Unit,
-    onSwap: () -> Unit,
     onPickMine: (AppLanguage) -> Unit,
-    onPickTheirs: (AppLanguage) -> Unit,
     onCycleMode: () -> Unit,
     onTestVoice: () -> Unit,
     onFixVoice: () -> Unit,
+    onTranslateText: (String) -> Unit,
+    onCamera: () -> Unit,
+    onReplay: (ConversationLine) -> Unit,
 ) {
-    var picking by remember { mutableStateOf<LanguageSide?>(null) }
+    var pickingMine by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
     val haptics = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     var seenRunning by remember { mutableStateOf(state.running) }
@@ -104,143 +113,177 @@ fun TranslatorScreen(
         if (state.lines.isNotEmpty()) listState.animateScrollToItem(state.lines.lastIndex)
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = Space.lg)
-            .padding(top = Space.xxl, bottom = Space.md),
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF10182C), Color(0xFF0A1020), Color(0xFF070B16)),
+                ),
+            ),
     ) {
-        TopBar(
-            state = state,
-            onMine = { if (!state.running) picking = LanguageSide.MINE },
-            onTheirs = { if (!state.running) picking = LanguageSide.THEIRS },
-            onSwap = { if (!state.running) onSwap() },
-            onCycleMode = onCycleMode,
-        )
-        Spacer(Modifier.height(Space.md))
-        StatusLine(state)
-        Spacer(Modifier.height(Space.md))
-        ConversationList(
-            lines = state.lines,
-            listState = listState,
-            modifier = Modifier.weight(1f),
-        )
-        AnimatedVisibility(visible = state.needsVoiceInstall || state.error != null, enter = fadeIn(), exit = fadeOut()) {
-            Column {
-                Spacer(Modifier.height(Space.sm))
-                Notice(
-                    message = state.error ?: state.voiceMessage ?: "A speech voice is missing.",
-                    showFix = state.needsVoiceInstall,
-                    onFix = onFixVoice,
-                )
-            }
-        }
-        Spacer(Modifier.height(Space.md))
-        MicButton(
-            running = state.running,
-            level = state.voiceLevel,
-            listening = state.phase == SessionPhase.LISTENING,
-            onClick = onStartStop,
-        )
-        TextButton(
-            onClick = onTestVoice,
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = Space.touch),
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .padding(top = 42.dp, bottom = 12.dp),
         ) {
-            Text("Test voice", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Header()
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = liveStatus(state),
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFFD5DCF0),
+                fontSize = 15.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            LanguageRow(
+                state = state,
+                onMine = { if (!state.running) pickingMine = true },
+                onCycleMode = onCycleMode,
+            )
+            Spacer(Modifier.height(16.dp))
+            ConversationList(
+                lines = state.lines,
+                listState = listState,
+                onReplay = onReplay,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.error != null || state.needsVoiceInstall) {
+                Text(
+                    text = state.error ?: state.voiceMessage ?: "A speech voice is missing.",
+                    color = Color(0xFFFFB4AB),
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                if (state.needsVoiceInstall) {
+                    TextButton(onClick = onFixVoice) { Text("Install voice") }
+                }
+            }
+            ControlRow(
+                running = state.running,
+                onCamera = onCamera,
+                onMic = onStartStop,
+                onText = { typing = true },
+            )
+            VoiceWaveform(
+                level = if (state.running) state.voiceLevel else 0.18f,
+                active = state.running,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(top = 8.dp),
+            )
+            TextButton(onClick = onTestVoice, modifier = Modifier.fillMaxWidth()) {
+                Text("Test voice", color = Color(0xFF9AA6C2))
+            }
         }
     }
 
-    picking?.let { side ->
+    if (pickingMine) {
         LanguagePickerDialog(
-            selected = if (side == LanguageSide.MINE) state.pair.mine else state.pair.theirs,
-            onDismiss = { picking = null },
-            onPick = { language ->
-                if (side == LanguageSide.MINE) onPickMine(language) else onPickTheirs(language)
-                picking = null
+            selected = state.pair.mine,
+            onDismiss = { pickingMine = false },
+            onPick = {
+                onPickMine(it)
+                pickingMine = false
             },
+        )
+    }
+    if (typing) {
+        AlertDialog(
+            onDismissRequest = { typing = false },
+            title = { Text("Type to translate") },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Enter a phrase") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onTranslateText(draft)
+                        draft = ""
+                        typing = false
+                    },
+                ) { Text("Translate") }
+            },
+            dismissButton = { TextButton(onClick = { typing = false }) { Text("Cancel") } },
         )
     }
 }
 
 @Composable
-private fun TopBar(
+private fun Header() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Canvas(Modifier.size(34.dp)) {
+            drawCircle(Cyan, radius = size.minDimension * 0.28f, center = Offset(size.width * 0.38f, size.height * 0.42f))
+            drawCircle(Magenta, radius = size.minDimension * 0.28f, center = Offset(size.width * 0.62f, size.height * 0.42f))
+            drawCircle(Color(0xFFFFD166), radius = size.minDimension * 0.22f, center = Offset(size.width * 0.50f, size.height * 0.64f))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "LIVE TRANSLATOR",
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 22.sp,
+            letterSpacing = 0.6.sp,
+        )
+    }
+}
+
+@Composable
+private fun LanguageRow(
     state: TranslatorUiState,
     onMine: () -> Unit,
-    onTheirs: () -> Unit,
-    onSwap: () -> Unit,
     onCycleMode: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = Space.touch)
-                .clip(RoundedCornerShape(Space.xl))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = Space.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            LanguagePill(state.pair.mine, onMine)
-            Text(
-                text = "⇄",
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onSwap)
-                    .padding(Space.xs)
-                    .semantics { contentDescription = "Swap languages" },
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            LanguagePill(state.pair.theirs, onTheirs)
-        }
+        LanguageChip(
+            text = "My · ${languageFlag(state.pair.mine.code)} ${state.pair.mine.englishName}",
+            onClick = onMine,
+            modifier = Modifier.weight(1f),
+        )
+        LanguageChip(
+            text = autoPillText(state.detectedLanguageLabel),
+            onClick = null,
+            modifier = Modifier.weight(1f),
+        )
         Text(
             text = if (state.modeOverride == AudioMode.AUTO) state.effectiveMode.chipLabel else state.modeOverride.chipLabel,
             modifier = Modifier
-                .heightIn(min = Space.touch)
-                .clip(RoundedCornerShape(Space.lg))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1A2238))
                 .clickable(enabled = state.budsConnected, onClick = onCycleMode)
-                .padding(horizontal = Space.md, vertical = Space.sm),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            color = Color(0xFFC5CEE0),
+            fontSize = 13.sp,
         )
     }
 }
 
 @Composable
-private fun LanguagePill(language: AppLanguage, onClick: () -> Unit) {
+private fun LanguageChip(text: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     Text(
-        text = "${languageFlag(language.code)}  ${language.nativeName}",
-        modifier = Modifier
-            .clip(RoundedCornerShape(Space.lg))
-            .clickable(onClick = onClick)
-            .padding(horizontal = Space.sm, vertical = Space.sm),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-}
-
-@Composable
-private fun StatusLine(state: TranslatorUiState) {
-    val label = when {
-        state.interrupted -> "Interrupted"
-        state.turn == ConversationTurn.YOU -> "You"
-        state.turn == ConversationTurn.THEM -> "Them"
-        else -> state.status
-    }
-    Text(
-        text = if (state.interrupted || state.turn != ConversationTurn.OPEN) "$label  ·  ${state.status}" else state.status,
-        modifier = Modifier.fillMaxWidth(),
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        text = text,
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF151C2E))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        color = Color.White,
+        fontSize = 14.sp,
         textAlign = TextAlign.Center,
     )
 }
@@ -249,105 +292,124 @@ private fun StatusLine(state: TranslatorUiState) {
 private fun ConversationList(
     lines: List<ConversationLine>,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    onReplay: (ConversationLine) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (lines.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(
-                text = "Your conversation will appear here",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            Text("Your conversation will appear here", color = Color(0xFF9AA6C2), textAlign = TextAlign.Center)
         }
         return
     }
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Space.sm),
-        contentPadding = PaddingValues(vertical = Space.xs),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 4.dp),
     ) {
         items(lines, key = { it.id }) { line ->
-            ChatBubble(line)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Bubble(text = line.original, color = BlueBubble, alignEnd = false, onReplay = null)
+                Bubble(
+                    text = line.translation.ifBlank { "…" },
+                    color = GreenBubble,
+                    alignEnd = true,
+                    onReplay = { onReplay(line) },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ChatBubble(line: ConversationLine) {
-    val mine = line.turn != ConversationTurn.THEM
-    val bubble = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-    val onBubble = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+private fun Bubble(text: String, color: Color, alignEnd: Boolean, onReplay: (() -> Unit)?) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+        horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .widthIn(max = 320.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = Space.lg,
-                        topEnd = Space.lg,
-                        bottomStart = if (mine) Space.lg else Space.xs,
-                        bottomEnd = if (mine) Space.xs else Space.lg,
-                    ),
-                )
-                .background(bubble)
-                .padding(Space.md),
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(color)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = if (mine) "You" else "Them",
-                style = MaterialTheme.typography.labelLarge,
-                color = onBubble.copy(alpha = 0.72f),
-            )
-            Spacer(Modifier.height(Space.xxs))
-            Text(
-                text = line.original,
-                style = MaterialTheme.typography.bodyMedium,
-                color = onBubble.copy(alpha = 0.78f),
-            )
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                text = line.translation.ifBlank { "…" },
-                style = MaterialTheme.typography.headlineMedium,
-                color = onBubble,
-            )
+            Text(text = text, color = Color.White, fontSize = 18.sp, modifier = Modifier.weight(1f, fill = false))
+            if (onReplay != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "▶",
+                    color = Color.White,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onReplay)
+                        .padding(4.dp)
+                        .semantics { contentDescription = "Replay translation" },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun MicButton(
+private fun ControlRow(
     running: Boolean,
-    level: Float,
-    listening: Boolean,
-    onClick: () -> Unit,
+    onCamera: () -> Unit,
+    onMic: () -> Unit,
+    onText: () -> Unit,
 ) {
-    val pulse = rememberInfiniteTransition(label = "mic")
-    val idlePulse by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (listening) 1.04f else 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
-        label = "idle",
-    )
-    val voiceScale by animateFloatAsState(
-        targetValue = 1f + (level * 0.18f),
-        animationSpec = tween(120),
-        label = "voice",
-    )
-    val color by animateColorAsState(
-        targetValue = if (running) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-        label = "micColor",
-    )
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        SideButton(label = "Camera", glyph = "▣", onClick = onCamera)
+        MicOrb(running = running, onClick = onMic)
+        SideButton(label = "Text", glyph = "☰", onClick = onText)
+    }
+}
+
+@Composable
+private fun SideButton(label: String, glyph: String, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(Space.start + Space.xl)
-                .scale(if (running) voiceScale * idlePulse else 1f)
+                .size(52.dp)
                 .clip(CircleShape)
-                .background(color)
+                .background(Color(0xFF1A2238))
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(glyph, color = Color.White, fontSize = 20.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = Color(0xFFC5CEE0), fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun MicOrb(running: Boolean, onClick: () -> Unit) {
+    val pulse = rememberInfiniteTransition(label = "mic")
+    val glow by pulse.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse),
+        label = "glow",
+    )
+    Box(contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(118.dp)) {
+            drawCircle(
+                brush = Brush.radialGradient(listOf(Cyan.copy(alpha = 0.28f * glow), Color.Transparent)),
+                radius = size.minDimension / 2f,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(86.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Cyan, Color(0xFF6A5CFF), Magenta)))
                 .clickable(onClick = onClick)
                 .semantics {
                     role = Role.Button
@@ -355,72 +417,34 @@ private fun MicButton(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.size(Space.start)) {
-                val ink = if (running) {
-                    androidx.compose.ui.graphics.Color(0xFFFFF4F2)
-                } else {
-                    androidx.compose.ui.graphics.Color(0xFF003734)
-                }
-                if (running) {
-                    drawCircle(color = ink.copy(alpha = 0.18f + level * 0.35f), radius = size.minDimension * (0.28f + level * 0.16f))
-                    drawRoundRect(
-                        color = ink,
-                        topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.38f, size.height * 0.38f),
-                        size = androidx.compose.ui.geometry.Size(size.width * 0.24f, size.height * 0.24f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
-                    )
-                } else {
-                    val micWidth = size.width * 0.18f
-                    val micHeight = size.height * 0.30f
-                    drawRoundRect(
-                        color = ink,
-                        topLeft = androidx.compose.ui.geometry.Offset((size.width - micWidth) / 2f, size.height * 0.22f),
-                        size = androidx.compose.ui.geometry.Size(micWidth, micHeight),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(micWidth / 2f, micWidth / 2f),
-                    )
-                    drawArc(
-                        color = ink,
-                        startAngle = 10f,
-                        sweepAngle = 160f,
-                        useCenter = false,
-                        topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.34f),
-                        size = androidx.compose.ui.geometry.Size(size.width * 0.36f, size.height * 0.30f),
-                        style = Stroke(width = 7f, cap = StrokeCap.Round),
-                    )
-                    drawLine(
-                        color = ink,
-                        start = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.64f),
-                        end = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.74f),
-                        strokeWidth = 7f,
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = ink,
-                        start = androidx.compose.ui.geometry.Offset(size.width * 0.38f, size.height * 0.74f),
-                        end = androidx.compose.ui.geometry.Offset(size.width * 0.62f, size.height * 0.74f),
-                        strokeWidth = 7f,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
+            Text(if (running) "Stop" else "Mic", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         }
     }
 }
 
 @Composable
-private fun Notice(message: String, showFix: Boolean, onFix: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Space.md))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(Space.md),
-    ) {
-        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        if (showFix) {
-            TextButton(onClick = onFix, modifier = Modifier.heightIn(min = Space.touch)) {
-                Text("Install voice")
+private fun VoiceWaveform(level: Float, active: Boolean, modifier: Modifier = Modifier) {
+    val motion = rememberInfiniteTransition(label = "wave")
+    val phase by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(if (active) 1400 else 2600, easing = LinearEasing), RepeatMode.Restart),
+        label = "phase",
+    )
+    Canvas(modifier) {
+        val colors = listOf(Cyan, Color(0xFF6A5CFF), Magenta, Color(0xFF3DDC84))
+        val amplitude = size.height * (0.12f + level.coerceIn(0f, 1f) * 0.32f)
+        colors.forEachIndexed { index, color ->
+            val path = Path()
+            val shift = phase + index * 0.7f
+            var x = 0f
+            path.moveTo(0f, size.height / 2f)
+            while (x <= size.width) {
+                val y = size.height / 2f + sin((x / size.width) * 4f * PI.toFloat() + shift) * amplitude * (1f - index * 0.12f)
+                path.lineTo(x, y)
+                x += 8f
             }
+            drawPath(path, color = color.copy(alpha = 0.9f), style = Stroke(width = 4f, cap = StrokeCap.Round))
         }
     }
 }
@@ -433,7 +457,7 @@ private fun LanguagePickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose a language") },
+        title = { Text("My language") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Languages.all.forEach { language ->
@@ -442,18 +466,13 @@ private fun LanguagePickerDialog(
                         text = "${languageFlag(language.code)}  ${language.nativeName}",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = Space.touch)
-                            .clip(RoundedCornerShape(Space.sm))
-                            .background(
-                                if (selectedNow) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surface,
-                            )
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selectedNow) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                             .clickable { onPick(language) }
-                            .padding(horizontal = Space.md, vertical = Space.sm),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (selectedNow) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        color = Color.White,
                     )
-                    Spacer(Modifier.height(Space.xs))
                 }
             }
         },
@@ -461,24 +480,43 @@ private fun LanguagePickerDialog(
     )
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0B0D10, widthDp = 412, heightDp = 915)
+private fun autoPillText(label: String): String {
+    val detected = label.removePrefix("Auto · ").removePrefix("Auto").trim()
+    if (detected.isEmpty()) return "Auto"
+    val language = Languages.all.firstOrNull { it.nativeName == detected || it.englishName == detected }
+    val flag = language?.let { languageFlag(it.code) } ?: "🌐"
+    return "Auto · $flag $detected"
+}
+
+private fun liveStatus(state: TranslatorUiState): String {
+    val mode = when {
+        state.interrupted -> "Interrupted"
+        state.phase == SessionPhase.SPEAKING -> "Speaking..."
+        state.running -> "Listening..."
+        else -> "Tap Mic to start"
+    }
+    return "LIVE MODE · $mode"
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF070B16, widthDp = 412, heightDp = 915)
 @Composable
 private fun IdlePreview() {
     LiveTranslatorTheme {
         TranslatorScreen(
             state = TranslatorUiState(),
             onStartStop = {},
-            onSwap = {},
             onPickMine = {},
-            onPickTheirs = {},
             onCycleMode = {},
             onTestVoice = {},
             onFixVoice = {},
+            onTranslateText = {},
+            onCamera = {},
+            onReplay = {},
         )
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0B0D10, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFF070B16, widthDp = 412, heightDp = 915)
 @Composable
 private fun ConversationPreview() {
     LiveTranslatorTheme {
@@ -489,20 +527,21 @@ private fun ConversationPreview() {
                 running = true,
                 phase = SessionPhase.LISTENING,
                 turn = ConversationTurn.YOU,
-                status = "You are speaking",
-                voiceLevel = 0.6f,
+                detectedLanguageLabel = "Auto · Español",
+                voiceLevel = 0.7f,
                 lines = listOf(
-                    ConversationLine(1, ConversationTurn.YOU, "Where is the train station?", "¿Dónde está la estación de tren?"),
+                    ConversationLine(1, ConversationTurn.YOU, "Excuse me, where is the nearest train station?", "Disculpe, ¿dónde está la estación de tren más cercana?"),
                     ConversationLine(2, ConversationTurn.THEM, "Está a dos calles.", "It is two streets away."),
                 ),
             ),
             onStartStop = {},
-            onSwap = {},
             onPickMine = {},
-            onPickTheirs = {},
             onCycleMode = {},
             onTestVoice = {},
             onFixVoice = {},
+            onTranslateText = {},
+            onCamera = {},
+            onReplay = {},
         )
     }
 }

@@ -5,55 +5,93 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ConversationLogicTest {
-    private val pair = LanguagePair(Languages.english, Languages.spanish)
+    private val english = Languages.english
+    private val spanish = Languages.spanish
+    private val french = Languages.byCode("fr")
 
     @Test
-    fun translatesDetectedLanguageToTheOtherSide() {
-        val english = ConversationLogic.decide(pair, "en-US", null)
-        assertEquals("en", english.source.code)
-        assertEquals("es", english.target.code)
-
-        val spanish = ConversationLogic.decide(pair, "es", null)
-        assertEquals("es", spanish.source.code)
-        assertEquals("en", spanish.target.code)
-    }
-
-    @Test
-    fun fallsBackToExpectedTurnLanguage() {
-        val decision = ConversationLogic.decide(pair, "und", "es")
-        assertEquals("es", decision.source.code)
+    fun otherLanguageTranslatesIntoMineAndBecomesThePartner() {
+        val decision = ConversationLogic.decide(english, spanish, "fr")
+        assertEquals("fr", decision.source.code)
         assertEquals("en", decision.target.code)
+        assertEquals("fr", decision.partnerLanguage.code)
+        assertEquals(ConversationTurn.THEM, decision.turn)
     }
 
     @Test
-    fun picksThePairLanguageWithHighestConfidence() {
+    fun mySpeechTranslatesIntoTheMostRecentPartnerLanguage() {
+        val decision = ConversationLogic.decide(english, french, "en")
+        assertEquals("en", decision.source.code)
+        assertEquals("fr", decision.target.code)
+        assertEquals(ConversationTurn.YOU, decision.turn)
+    }
+
+    @Test
+    fun thirdLanguageMidConversationReplacesThePartner() {
+        val afterFrench = ConversationLogic.decide(english, spanish, "fr-FR")
+        val myReply = ConversationLogic.decide(english, afterFrench.partnerLanguage, "en-US")
+        assertEquals("fr", myReply.target.code)
+    }
+
+    @Test
+    fun picksAnySupportedLanguageWithHighestConfidence() {
         val detected = ConversationLogic.pickDetectedLanguage(
-            pair,
-            listOf("fr" to 0.9f, "es" to 0.7f, "en" to 0.2f),
-            "hola",
+            listOf("de" to 0.9f, "es" to 0.2f),
+            "Guten Tag",
         )
-        assertEquals("es", detected)
+        assertEquals("de", detected)
     }
 
     @Test
-    fun usesSpanishPunctuationWhenIdentificationIsWeak() {
-        val detected = ConversationLogic.pickDetectedLanguage(
-            pair,
-            listOf("en" to 0.1f),
-            "¿Dónde está el baño?",
-        )
-        assertEquals("es", detected)
+    fun transcriptLanguageWinsWhenRecognizerDisagrees() {
+        val chosen = ConversationLogic.chooseSpokenLanguage("en", "es", english)
+        assertEquals("es", chosen)
     }
 
     @Test
-    fun swapExchangesTheTwoLanguages() {
-        val swapped = pair.swapped()
-        assertEquals("es", swapped.mine.code)
-        assertEquals("en", swapped.theirs.code)
+    fun shortUtteranceTrustsTheRecognizerLanguage() {
+        val chosen = ConversationLogic.chooseSpokenLanguage(
+            recognizerCode = "es-US",
+            transcriptCode = "en",
+            myLanguage = english,
+            transcript = "Hola",
+        )
+        assertEquals("es", chosen)
+    }
+
+    @Test
+    fun longerTranscriptWinsWhenRecognizerDisagrees() {
+        val chosen = ConversationLogic.chooseSpokenLanguage(
+            recognizerCode = "en",
+            transcriptCode = "fr",
+            myLanguage = english,
+            transcript = "Bonjour, où est la gare?",
+        )
+        assertEquals("fr", chosen)
+    }
+
+    @Test
+    fun unresolvedUtteranceKeepsTheLastDetectedLanguage() {
+        val chosen = ConversationLogic.chooseSpokenLanguage(
+            recognizerCode = null,
+            transcriptCode = null,
+            myLanguage = english,
+            transcript = "mmm",
+            lastDetected = "fr",
+        )
+        assertEquals("fr", chosen)
     }
 
     @Test
     fun unknownLanguageWithoutHintsStaysUnresolved() {
-        assertNull(ConversationLogic.pickDetectedLanguage(pair, emptyList(), "mmm"))
+        assertNull(ConversationLogic.pickDetectedLanguage(emptyList(), "mmm"))
+    }
+
+    @Test
+    fun mapsSpeechAliasesOntoTranslateCodes() {
+        assertEquals("zh", Languages.normalize("cmn-Hans-CN"))
+        assertEquals("he", Languages.normalize("iw-IL"))
+        assertEquals("tl", Languages.normalize("fil-PH"))
+        assertEquals("no", Languages.known("nb-NO")?.code)
     }
 }

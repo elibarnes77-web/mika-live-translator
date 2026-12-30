@@ -4,66 +4,105 @@ data class TranslationDecision(
     val source: AppLanguage,
     val target: AppLanguage,
     val spokenLanguageCode: String,
+    val partnerLanguage: AppLanguage,
+    val turn: ConversationTurn,
 )
 
 object ConversationLogic {
     fun decide(
-        pair: LanguagePair,
+        myLanguage: AppLanguage,
+        partnerLanguage: AppLanguage,
         detectedCode: String?,
-        expectedCode: String?,
     ): TranslationDecision {
-        val detected = Languages.normalize(detectedCode)
-        val expected = Languages.normalize(expectedCode)
-        val spoken = when {
-            detected == pair.mine.code || detected == pair.theirs.code -> detected
-            expected == pair.mine.code || expected == pair.theirs.code -> expected
-            else -> pair.mine.code
+        val detected = Languages.known(detectedCode)
+        val spoken = detected ?: myLanguage
+        val partner = if (partnerLanguage.code == myLanguage.code) {
+            Languages.fallbackPartner(myLanguage)
+        } else {
+            partnerLanguage
         }
-        val source = if (spoken == pair.theirs.code) pair.theirs else pair.mine
-        val target = pair.other(source.code)
-        return TranslationDecision(source, target, source.code)
+        return if (spoken.code == myLanguage.code) {
+            TranslationDecision(
+                source = myLanguage,
+                target = partner,
+                spokenLanguageCode = myLanguage.code,
+                partnerLanguage = partner,
+                turn = ConversationTurn.YOU,
+            )
+        } else {
+            TranslationDecision(
+                source = spoken,
+                target = myLanguage,
+                spokenLanguageCode = spoken.code,
+                partnerLanguage = spoken,
+                turn = ConversationTurn.THEM,
+            )
+        }
     }
 
     fun pickDetectedLanguage(
-        pair: LanguagePair,
         candidates: List<Pair<String, Float>>,
         transcript: String,
     ): String? {
         val ranked = candidates
             .mapNotNull { (code, confidence) ->
-                val normalized = Languages.normalize(code) ?: return@mapNotNull null
-                if (normalized != pair.mine.code && normalized != pair.theirs.code) return@mapNotNull null
-                normalized to confidence
+                val known = Languages.known(code) ?: return@mapNotNull null
+                known.code to confidence
             }
             .sortedByDescending { it.second }
 
         val best = ranked.firstOrNull()
         if (best != null && best.second >= 0.35f) return best.first
-
-        return heuristicLanguage(pair, transcript)
+        return heuristicLanguage(transcript)
     }
 
-    internal fun heuristicLanguage(pair: LanguagePair, transcript: String): String? {
+    fun chooseSpokenLanguage(
+        recognizerCode: String?,
+        transcriptCode: String?,
+        myLanguage: AppLanguage,
+        transcript: String = "",
+        lastDetected: String? = null,
+    ): String? {
+        val recognizer = Languages.known(recognizerCode)?.code
+        val transcriptLanguage = Languages.known(transcriptCode)?.code
+        val shortUtterance = isShortUtterance(transcript)
+        return when {
+            recognizer != null && transcriptLanguage != null && recognizer == transcriptLanguage -> recognizer
+            shortUtterance && recognizer != null -> recognizer
+            transcriptLanguage != null -> transcriptLanguage
+            recognizer != null -> recognizer
+            else -> Languages.known(lastDetected)?.code
+        } ?: myLanguage.code.takeIf {
+            transcriptCode == null && recognizerCode == null && lastDetected == null
+        }
+    }
+
+    internal fun heuristicLanguage(transcript: String): String? {
         val text = transcript.lowercase()
         if (text.isBlank()) return null
-        val spanishMarks = listOf("ñ", "¿", "¡", "á", "é", "í", "ó", "ú")
+        val spanishMarks = listOf("ñ", "¿", "¡")
         val looksSpanish = spanishMarks.any { text.contains(it) } ||
             SPANISH_HINTS.any { Regex("\\b$it\\b").containsMatchIn(text) }
         val looksEnglish = ENGLISH_HINTS.any { Regex("\\b$it\\b").containsMatchIn(text) }
-        val pairHasSpanish = pair.mine.code == "es" || pair.theirs.code == "es"
-        val pairHasEnglish = pair.mine.code == "en" || pair.theirs.code == "en"
         return when {
-            pairHasSpanish && looksSpanish && !looksEnglish -> "es"
-            pairHasEnglish && looksEnglish && !looksSpanish -> "en"
+            looksSpanish && !looksEnglish -> "es"
+            looksEnglish && !looksSpanish -> "en"
             else -> null
         }
     }
 
+    private fun isShortUtterance(transcript: String): Boolean {
+        val trimmed = transcript.trim()
+        if (trimmed.isEmpty()) return false
+        val words = trimmed.split(Regex("\\s+")).count { it.isNotBlank() }
+        return words < 3 || trimmed.length < 12
+    }
+
     private val SPANISH_HINTS = listOf(
-        "hola", "gracias", "por", "favor", "dónde", "donde", "qué", "que",
-        "cómo", "como", "está", "esta", "usted", "buenos", "días", "adios", "adiós",
+        "hola", "gracias", "por", "favor", "dónde", "donde", "qué",
+        "cómo", "está", "usted", "buenos", "días", "adiós",
     )
     private val ENGLISH_HINTS = listOf(
-        "hello", "thanks", "please", "where", "what", "how", "the", "you", "is", "are",
+        "hello", "thanks", "please", "where", "what", "how", "the", "you",
     )
 }

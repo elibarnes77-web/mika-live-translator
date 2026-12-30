@@ -41,4 +41,5 @@ data class TranslatorUiState(
     val voiceMessage: String? = null,
     val voiceLevel: Float = 0f,
     val lines: List<ConversationLine> = emptyList(),
+    val detectedLanguageLabel: String = "Auto",
 )

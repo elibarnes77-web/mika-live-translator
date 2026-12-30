@@ -18,13 +18,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livetranslator.app.service.TranslatorForegroundService
 import com.livetranslator.app.ui.TranslatorScreen
 import com.livetranslator.app.ui.TranslatorViewModel
 import com.livetranslator.app.ui.theme.LiveTranslatorTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel: TranslatorViewModel by viewModels()
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             LiveTranslatorTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF070B16)) {
                     val state by viewModel.state.collectAsStateWithLifecycle()
                     val scope = rememberCoroutineScope()
                     val permissionLauncher = rememberLauncherForActivityResult(
@@ -47,6 +48,16 @@ class MainActivity : ComponentActivity() {
                         } else {
                             viewModel.showError("Microphone permission is needed to hear speech.")
                         }
+                    }
+                    val photoLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.TakePicturePreview(),
+                    ) { bitmap ->
+                        if (bitmap != null) viewModel.translatePhoto(bitmap)
+                    }
+                    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission(),
+                    ) { granted ->
+                        if (granted) photoLauncher.launch(null) else viewModel.showError("Camera permission is needed to read a photo.")
                     }
 
                     LaunchedEffect(state.running) {
@@ -69,14 +80,21 @@ class MainActivity : ComponentActivity() {
                                 permissionLauncher.launch(requiredPermissions())
                             }
                         },
-                        onSwap = viewModel::swapLanguages,
                         onPickMine = viewModel::setMine,
-                        onPickTheirs = viewModel::setTheirs,
                         onCycleMode = viewModel::cycleMode,
                         onTestVoice = { scope.launch { viewModel.testVoice() } },
                         onFixVoice = {
                             runCatching { startActivity(viewModel.voiceInstallIntent()) }
                         },
+                        onTranslateText = viewModel::translateTyped,
+                        onCamera = {
+                            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                photoLauncher.launch(null)
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        onReplay = viewModel::replay,
                     )
                 }
             }

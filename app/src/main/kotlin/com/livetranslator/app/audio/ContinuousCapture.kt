@@ -9,6 +9,7 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import com.livetranslator.app.domain.MicEnergy
 import com.livetranslator.app.domain.MicSource
+import com.livetranslator.app.domain.OverlapCatchUp
 import com.livetranslator.app.domain.SpeakerPriority
 import com.livetranslator.app.domain.VadEvent
 import com.livetranslator.app.domain.VadSample
@@ -22,7 +23,6 @@ class ContinuousCapture {
     private val streams = mutableListOf<MicStream>()
     private var thread: Thread? = null
     private var sink: OutputStream? = null
-    private val preRoll = ArrayDeque<ByteArray>()
     private var selected: MicSource? = null
     private val vadByMic = mutableMapOf<MicSource, VoiceActivityDetector>()
 
@@ -47,11 +47,27 @@ class ContinuousCapture {
     fun attachSink(output: OutputStream?) {
         sink = output
         if (output != null) {
-            synchronized(preRoll) {
-                preRoll.forEach { chunk -> runCatching { output.write(chunk) } }
+            val chosen = selected?.let { source -> streams.firstOrNull { it.source == source } }
+                ?: streams.firstOrNull()
+            chosen?.let { stream ->
+                synchronized(stream.preRoll) {
+                    stream.preRoll.forEach { chunk -> runCatching { output.write(chunk) } }
+                }
             }
         }
     }
+
+    fun flushBargeInAudio() {
+        val chosen = selected?.let { source -> streams.firstOrNull { it.source == source } }
+            ?: streams.firstOrNull()
+            ?: return
+        flushPreRoll(chosen)
+    }
+
+    fun isHealthy(): Boolean =
+        running.get() && streams.isNotEmpty() && streams.all {
+            it.record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        }
 
     fun stop() {
         running.set(false)
@@ -63,7 +79,6 @@ class ContinuousCapture {
         sink = null
         selected = null
         bargeInActive = false
-        synchronized(preRoll) { preRoll.clear() }
     }
 
     private fun loop() {
@@ -73,6 +88,7 @@ class ContinuousCapture {
             val now = System.currentTimeMillis()
             val energies = mutableListOf<MicEnergy>()
             val frames = mutableMapOf<MicSource, ShortArray>()
+            val events = mutableMapOf<MicSource, VadEvent>()
             for (stream in streams) {
                 val buf = buffers.getValue(stream)
                 val read = stream.record.read(buf, 0, buf.size)
@@ -82,21 +98,38 @@ class ContinuousCapture {
                 val rms = rms(frame)
                 val vad = vadByMic.getValue(stream.source)
                 val event = vad.accept(VadSample(rms, now), ttsPlaying && !bargeInActive)
+                events[stream.source] = event
                 if (event != VadEvent.NONE) {
                     onVad?.invoke(stream.source, event, rms)
                 }
-                val onset = stream.onsetMs
                 if (event == VadEvent.SPEECH_START) stream.onsetMs = now
-                energies += MicEnergy(stream.source, rms, vad.isSpeaking, if (stream.onsetMs == 0L) onset else stream.onsetMs)
+                energies += MicEnergy(stream.source, rms, vad.isSpeaking, stream.onsetMs)
+                remember(stream, toBytes(frame))
             }
+            val previous = selected
             selected = SpeakerPriority.pick(energies, selected, now) ?: streams.firstOrNull()?.source
             onLevel?.invoke(energies.maxOfOrNull { it.rms } ?: 0f)
-            val chosen = selected?.let { frames[it] } ?: continue
+            val chosenSource = selected ?: continue
+            val chosenStream = streams.firstOrNull { it.source == chosenSource } ?: continue
+            if (previous != null && previous != chosenSource) {
+                flushPreRoll(chosenStream)
+            }
+            val chosen = frames[chosenSource] ?: continue
             val bytes = toBytes(chosen)
-            remember(bytes)
-            val allowWrite = !ttsPlaying || bargeInActive || vadByMic[selected]?.isSpeaking == true
+            for (stream in streams) {
+                if (stream.source != chosenSource && vadByMic[stream.source]?.isSpeaking == true) {
+                    frames[stream.source]?.let { holdOverlap(stream, toBytes(it)) }
+                }
+            }
+            val allowWrite = !ttsPlaying || bargeInActive || vadByMic[chosenSource]?.isSpeaking == true
             if (allowWrite) {
                 runCatching { sink?.write(bytes) }
+            }
+            val selectedEnded = events[chosenSource] == VadEvent.SPEECH_END
+            val other = streams.firstOrNull { it.source != chosenSource }
+            if (other != null && OverlapCatchUp.shouldReplayOther(selectedEnded, other.overlap.size)) {
+                selected = other.source
+                flushOverlap(other)
             }
         }
     }
@@ -130,10 +163,32 @@ class ContinuousCapture {
         }
     }
 
-    private fun remember(bytes: ByteArray) {
-        synchronized(preRoll) {
-            preRoll.addLast(bytes)
-            while (preRoll.size > PRE_ROLL_FRAMES) preRoll.removeFirst()
+    private fun remember(stream: MicStream, bytes: ByteArray) {
+        synchronized(stream.preRoll) {
+            stream.preRoll.addLast(bytes)
+            while (stream.preRoll.size > PRE_ROLL_FRAMES) stream.preRoll.removeFirst()
+        }
+    }
+
+    private fun holdOverlap(stream: MicStream, bytes: ByteArray) {
+        synchronized(stream.overlap) {
+            stream.overlap.addLast(bytes)
+            while (stream.overlap.size > OVERLAP_FRAMES) stream.overlap.removeFirst()
+        }
+    }
+
+    private fun flushPreRoll(stream: MicStream) {
+        val output = sink ?: return
+        synchronized(stream.preRoll) {
+            stream.preRoll.forEach { chunk -> runCatching { output.write(chunk) } }
+        }
+    }
+
+    private fun flushOverlap(stream: MicStream) {
+        val output = sink ?: return
+        synchronized(stream.overlap) {
+            stream.overlap.forEach { chunk -> runCatching { output.write(chunk) } }
+            stream.overlap.clear()
         }
     }
 
@@ -161,6 +216,8 @@ class ContinuousCapture {
         val ns: NoiseSuppressor?,
     ) {
         var onsetMs: Long = 0L
+        val preRoll = ArrayDeque<ByteArray>()
+        val overlap = ArrayDeque<ByteArray>()
         fun release() {
             runCatching { record.stop() }
             runCatching { record.release() }
@@ -173,5 +230,6 @@ class ContinuousCapture {
         const val SAMPLE_RATE = 16000
         private const val FRAME_SAMPLES = 320
         private const val PRE_ROLL_FRAMES = 15
+        private const val OVERLAP_FRAMES = 100
     }
 }

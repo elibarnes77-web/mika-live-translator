@@ -58,6 +58,7 @@ class VoiceAndSpeakerTest {
         val pair = LanguagePair(Languages.english, Languages.spanish)
         assertEquals(SpeakerSink.PHONE, AudioModeResolver.liveSpeaker(AudioMode.BOTH, pair, "en"))
         assertEquals(SpeakerSink.BUDS, AudioModeResolver.liveSpeaker(AudioMode.BOTH, pair, "es"))
+        assertEquals(SpeakerSink.BUDS, AudioModeResolver.liveSpeaker(AudioMode.BOTH, pair, "fr"))
         assertEquals(listOf(MicSource.BUDS, MicSource.PHONE), AudioModeResolver.liveMics(AudioMode.BOTH))
     }
 }

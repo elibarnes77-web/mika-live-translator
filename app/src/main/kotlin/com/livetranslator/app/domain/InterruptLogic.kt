@@ -23,7 +23,9 @@ object InterruptLogic {
         bargeInActive: Boolean,
     ): Boolean {
         if (heard.isBlank()) return true
-        if (EchoGuard.looksLikeSelfSpeech(heard, recentlySpoken)) return true
-        return ttsPlaying && !bargeInActive
+        // Keep listening during TTS. Drop the transcript only when it matches
+        // the phrase the app just spoke.
+        return EchoGuard.looksLikeSelfSpeech(heard, recentlySpoken) &&
+            (ttsPlaying || bargeInActive || recentlySpoken.isNotEmpty())
     }
 }

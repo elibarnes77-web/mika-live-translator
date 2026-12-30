@@ -10,8 +10,11 @@ android {
     applicationId = "com.livetranslator.app"
     minSdk = 31
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.1"
+    versionCode = 3
+    versionName = "1.2"
+    ndk {
+      abiFilters += "arm64-v8a"
+    }
   }
 
   signingConfigs {
@@ -28,7 +31,8 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       val releaseSigning = signingConfigs.getByName("release")
       signingConfig = if (releaseSigning.storeFile?.exists() == true) {
@@ -52,6 +56,14 @@ android {
   packaging {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+    jniLibs {
+      excludes += listOf(
+        "**/armeabi/**",
+        "**/armeabi-v7a/**",
+        "**/x86/**",
+        "**/x86_64/**",
+      )
     }
   }
 
@@ -84,6 +96,7 @@ dependencies {
 
   implementation(libs.mlkit.translate)
   implementation(libs.mlkit.language.id)
+  implementation(libs.mlkit.text.recognition)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

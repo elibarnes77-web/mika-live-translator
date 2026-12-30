@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import com.livetranslator.app.audio.ContinuousCapture
 import com.livetranslator.app.domain.Languages
 import com.livetranslator.app.domain.MicSource
@@ -28,6 +29,7 @@ class SpeechEngine(context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val capture = ContinuousCapture()
     private var recognizer: SpeechRecognizer? = null
+    private var downloadRecognizer: SpeechRecognizer? = null
     private var readPipe: ParcelFileDescriptor? = null
     private var writePipe: ParcelFileDescriptor? = null
     private var pipeOut: ParcelFileDescriptor.AutoCloseOutputStream? = null
@@ -35,11 +37,14 @@ class SpeechEngine(context: Context) {
     private val running = AtomicBoolean(false)
     private var allowedTags: List<String> = emptyList()
     private var languageTag: String? = null
+    private var lastMics: List<Pair<MicSource, android.media.AudioDeviceInfo?>> = emptyList()
+    @Volatile private var lastDetectedLanguage: String? = null
 
     var onPartial: ((SpeechResult) -> Unit)? = null
     var onFinal: ((SpeechResult) -> Unit)? = null
     var onVad: ((MicSource, VadEvent, Float) -> Unit)? = null
     var onLevel: ((Float) -> Unit)? = null
+    var onLanguage: ((String) -> Unit)? = null
 
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(appContext)
 
@@ -50,11 +55,16 @@ class SpeechEngine(context: Context) {
     ): Boolean {
         this.languageTag = languageTag
         this.allowedTags = allowedTags
+        this.lastMics = mics
+        lastDetectedLanguage = null
         capture.onVad = { source, event, rms -> onVad?.invoke(source, event, rms) }
         capture.onLevel = { rms -> onLevel?.invoke(rms) }
         if (!capture.start(mics)) return false
         running.set(true)
-        mainHandler.post { startRecognizerSession() }
+        mainHandler.post {
+            prepareLanguageModels(allowedTags)
+            startRecognizerSession()
+        }
         return true
     }
 
@@ -65,6 +75,17 @@ class SpeechEngine(context: Context) {
 
     fun markBargeIn() {
         capture.bargeInActive = true
+        capture.flushBargeInAudio()
+    }
+
+    fun ensureCapture() {
+        if (!running.get() || lastMics.isEmpty()) return
+        if (capture.isHealthy()) return
+        capture.onVad = { source, event, rms -> onVad?.invoke(source, event, rms) }
+        capture.onLevel = { rms -> onLevel?.invoke(rms) }
+        if (capture.start(lastMics)) {
+            capture.attachSink(pipeOut)
+        }
     }
 
     fun stop() {
@@ -74,6 +95,8 @@ class SpeechEngine(context: Context) {
             runCatching { recognizer?.cancel() }
             runCatching { recognizer?.destroy() }
             recognizer = null
+            runCatching { downloadRecognizer?.destroy() }
+            downloadRecognizer = null
             closePipe()
         }
         capture.stop()
@@ -98,12 +121,27 @@ class SpeechEngine(context: Context) {
 
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) = Unit
-        override fun onBeginningOfSpeech() = Unit
+        override fun onBeginningOfSpeech() {
+            lastDetectedLanguage = null
+        }
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = Unit
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        override fun onLanguageDetection(results: Bundle) = Unit
+        override fun onLanguageDetection(results: Bundle) {
+            rememberDetectedLanguage(results)
+            if (Build.VERSION.SDK_INT >= 34) {
+                val switchResult = results.getInt(
+                    SpeechRecognizer.LANGUAGE_SWITCH_RESULT,
+                    SpeechRecognizer.LANGUAGE_SWITCH_RESULT_NOT_ATTEMPTED,
+                )
+                if (switchResult == SpeechRecognizer.LANGUAGE_SWITCH_RESULT_SKIPPED_NO_MODEL) {
+                    lastDetectedLanguage?.let { code ->
+                        Languages.known(code)?.speechTag?.let { tag -> prepareLanguageModels(listOf(tag)) }
+                    }
+                }
+            }
+        }
 
         override fun onPartialResults(partialResults: Bundle?) {
             val text = firstResult(partialResults) ?: return
@@ -130,8 +168,8 @@ class SpeechEngine(context: Context) {
         }, 80)
     }
 
-    private fun createRecognizer(): SpeechRecognizer {
-        recognizer?.destroy()
+    private fun createRecognizer(replaceActive: Boolean = true): SpeechRecognizer {
+        if (replaceActive) recognizer?.destroy()
         return if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
             runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext) }.getOrElse {
                 SpeechRecognizer.createSpeechRecognizer(appContext)
@@ -153,15 +191,38 @@ class SpeechEngine(context: Context) {
             if (!languageTag.isNullOrBlank()) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
             }
-            if (allowedTags.size >= 2) {
+            // Android 14+ on-device recognition can identify the spoken language
+            // from audio and switch models mid-conversation. A wide allow-list
+            // lets a third language appear without any manual tap.
+            if (Build.VERSION.SDK_INT >= 34) {
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, ArrayList(allowedTags))
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_QUICK_RESPONSE)
-                putStringArrayListExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
-                    ArrayList(allowedTags),
-                )
+                if (allowedTags.isNotEmpty()) {
+                    putStringArrayListExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
+                        ArrayList(allowedTags),
+                    )
+                    putStringArrayListExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
+                        ArrayList(allowedTags),
+                    )
+                }
             }
+        }
+    }
+
+    private fun prepareLanguageModels(tags: List<String>) {
+        if (Build.VERSION.SDK_INT < 33 || tags.isEmpty()) return
+        val host = downloadRecognizer ?: createRecognizer(replaceActive = false).also { downloadRecognizer = it }
+        tags.distinct().forEach { tag ->
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
+            }
+            runCatching { host.triggerModelDownload(intent) }
+                .onFailure { Log.w(TAG, "Could not request speech model for $tag", it) }
         }
     }
 
@@ -198,8 +259,23 @@ class SpeechEngine(context: Context) {
     private fun firstResult(bundle: Bundle?): String? =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
+    private fun rememberDetectedLanguage(bundle: Bundle?) {
+        val raw = if (Build.VERSION.SDK_INT >= 34) {
+            bundle?.getString(SpeechRecognizer.DETECTED_LANGUAGE)
+        } else {
+            null
+        } ?: bundle?.getString("language")
+        val normalized = Languages.normalize(raw) ?: return
+        lastDetectedLanguage = normalized
+        onLanguage?.invoke(normalized)
+    }
+
     private fun detectedLanguage(bundle: Bundle?): String? {
-        val raw = bundle?.getString(SpeechRecognizer.DETECTED_LANGUAGE) ?: bundle?.getString("language")
-        return Languages.normalize(raw)
+        rememberDetectedLanguage(bundle)
+        return lastDetectedLanguage
+    }
+
+    companion object {
+        private const val TAG = "LiveTranslator"
     }
 }
