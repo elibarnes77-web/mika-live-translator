@@ -16,12 +16,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livetranslator.app.service.TranslatorForegroundService
+import com.livetranslator.app.ui.OfflineLanguagesScreen
 import com.livetranslator.app.ui.TranslatorScreen
 import com.livetranslator.app.ui.TranslatorViewModel
 import com.livetranslator.app.ui.theme.LiveTranslatorTheme
@@ -37,6 +41,10 @@ class MainActivity : ComponentActivity() {
             LiveTranslatorTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF070B16)) {
                     val state by viewModel.state.collectAsStateWithLifecycle()
+                    val offlineStatuses by viewModel.offlineStatuses.collectAsStateWithLifecycle()
+                    val offlineBusy by viewModel.offlineBusy.collectAsStateWithLifecycle()
+                    val offlineMessage by viewModel.offlineMessage.collectAsStateWithLifecycle()
+                    var showOffline by remember { mutableStateOf(false) }
                     val scope = rememberCoroutineScope()
                     val permissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestMultiplePermissions(),
@@ -68,7 +76,24 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    TranslatorScreen(
+                    if (showOffline) {
+                        OfflineLanguagesScreen(
+                            statuses = offlineStatuses,
+                            busy = offlineBusy,
+                            message = offlineMessage,
+                            onBack = { showOffline = false },
+                            onDownloadAll = viewModel::downloadAllOffline,
+                            onDownloadLingala = viewModel::downloadLingala,
+                            onHear = {
+                                runCatching { startActivity(viewModel.speechSettingsIntent()) }
+                                    .onFailure { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
+                            },
+                            onSpeak = {
+                                runCatching { startActivity(viewModel.ttsSettingsIntent()) }
+                                    .onFailure { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
+                            },
+                        )
+                    } else TranslatorScreen(
                         state = state,
                         onStartStop = {
                             if (state.running) {
@@ -95,6 +120,10 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onReplay = viewModel::replay,
+                        onOffline = {
+                            showOffline = true
+                            viewModel.refreshOffline()
+                        },
                     )
                 }
             }
@@ -104,6 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshDevices()
+        viewModel.refreshOffline()
     }
 
     private fun hasMicPermission(): Boolean =

@@ -88,6 +88,7 @@ fun TranslatorScreen(
     onTranslateText: (String) -> Unit,
     onCamera: () -> Unit,
     onReplay: (ConversationLine) -> Unit,
+    onOffline: () -> Unit,
 ) {
     var pickingMine by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
@@ -174,8 +175,13 @@ fun TranslatorScreen(
                     .height(56.dp)
                     .padding(top = 8.dp),
             )
-            TextButton(onClick = onTestVoice, modifier = Modifier.fillMaxWidth()) {
-                Text("Test voice", color = Color(0xFF9AA6C2))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = onTestVoice) {
+                    Text("Test voice", color = Color(0xFF9AA6C2))
+                }
+                TextButton(onClick = onOffline) {
+                    Text("Offline languages", color = Cyan)
+                }
             }
         }
     }
@@ -512,6 +518,7 @@ private fun IdlePreview() {
             onTranslateText = {},
             onCamera = {},
             onReplay = {},
+            onOffline = {},
         )
     }
 }
@@ -542,6 +549,7 @@ private fun ConversationPreview() {
             onTranslateText = {},
             onCamera = {},
             onReplay = {},
+            onOffline = {},
         )
     }
 }

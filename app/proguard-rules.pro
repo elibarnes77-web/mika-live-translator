@@ -4,3 +4,7 @@
 -keep class com.google.android.gms.internal.mlkit_** { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
+
+# ONNX Runtime is loaded only after the optional Lingala pack is downloaded.
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**

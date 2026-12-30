@@ -10,8 +10,8 @@ android {
     applicationId = "com.livetranslator.app"
     minSdk = 31
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.2"
+    versionCode = 4
+    versionName = "1.3"
     ndk {
       abiFilters += "arm64-v8a"
     }
@@ -64,6 +64,8 @@ android {
         "**/x86/**",
         "**/x86_64/**",
       )
+      // Compressed native libraries keep the download smaller. Android extracts them at install.
+      useLegacyPackaging = true
     }
   }
 
@@ -97,7 +99,9 @@ dependencies {
   implementation(libs.mlkit.translate)
   implementation(libs.mlkit.language.id)
   implementation(libs.mlkit.text.recognition)
+  implementation(libs.onnxruntime.android)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation("org.json:json:20240303")
 }

@@ -13,6 +13,8 @@ fun languageFlag(code: String): String = when (code) {
     "it" -> "🇮🇹"
     "pt" -> "🇧🇷"
     "zh" -> "🇨🇳"
+    "yue" -> "🇭🇰"
+    "ln" -> "🇨🇩"
     "ja" -> "🇯🇵"
     "ko" -> "🇰🇷"
     "ar" -> "🇸🇦"

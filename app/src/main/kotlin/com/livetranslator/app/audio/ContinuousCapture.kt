@@ -31,6 +31,9 @@ class ContinuousCapture {
 
     var onVad: ((MicSource, VadEvent, Float) -> Unit)? = null
     var onLevel: ((Float) -> Unit)? = null
+    var onUtterance: ((ShortArray) -> Unit)? = null
+    private val utterance = ArrayList<Short>(SAMPLE_RATE * 4)
+    private var capturingUtterance = false
 
     @SuppressLint("MissingPermission")
     fun start(mics: List<Pair<MicSource, AudioDeviceInfo?>>): Boolean {
@@ -79,6 +82,39 @@ class ContinuousCapture {
         sink = null
         selected = null
         bargeInActive = false
+        capturingUtterance = false
+        utterance.clear()
+    }
+
+    private fun beginUtterance(stream: MicStream) {
+        utterance.clear()
+        capturingUtterance = true
+        synchronized(stream.preRoll) {
+            stream.preRoll.forEach { chunk -> appendBytes(chunk) }
+        }
+    }
+
+    private fun appendUtterance(frame: ShortArray) {
+        if (utterance.size > SAMPLE_RATE * 12) return
+        frame.forEach { utterance.add(it) }
+    }
+
+    private fun appendBytes(bytes: ByteArray) {
+        var i = 0
+        while (i + 1 < bytes.size) {
+            val sample = (bytes[i].toInt() and 0xFF) or (bytes[i + 1].toInt() shl 8)
+            utterance.add(sample.toShort())
+            i += 2
+        }
+    }
+
+    private fun finishUtterance() {
+        if (!capturingUtterance) return
+        capturingUtterance = false
+        if (utterance.isEmpty()) return
+        val pcm = ShortArray(utterance.size) { utterance[it] }
+        utterance.clear()
+        onUtterance?.invoke(pcm)
     }
 
     private fun loop() {
@@ -102,7 +138,10 @@ class ContinuousCapture {
                 if (event != VadEvent.NONE) {
                     onVad?.invoke(stream.source, event, rms)
                 }
-                if (event == VadEvent.SPEECH_START) stream.onsetMs = now
+                if (event == VadEvent.SPEECH_START) {
+                    stream.onsetMs = now
+                    if (stream.source == (selected ?: stream.source)) beginUtterance(stream)
+                }
                 energies += MicEnergy(stream.source, rms, vad.isSpeaking, stream.onsetMs)
                 remember(stream, toBytes(frame))
             }
@@ -125,6 +164,8 @@ class ContinuousCapture {
             if (allowWrite) {
                 runCatching { sink?.write(bytes) }
             }
+            if (capturingUtterance && allowWrite) appendUtterance(chosen)
+            if (events[chosenSource] == VadEvent.SPEECH_END) finishUtterance()
             val selectedEnded = events[chosenSource] == VadEvent.SPEECH_END
             val other = streams.firstOrNull { it.source != chosenSource }
             if (other != null && OverlapCatchUp.shouldReplayOther(selectedEnded, other.overlap.size)) {

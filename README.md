@@ -1,6 +1,6 @@
 # Live Translator
 
-A simple Android app that listens, translates, and speaks the translation out loud. Built for a Galaxy S23 Ultra with optional Galaxy Buds. Version 1.2 installs over version 1.0 or 1.1.
+A simple Android app that listens, translates, and speaks the translation out loud. Built for a Galaxy S23 Ultra with optional Galaxy Buds. Version 1.3 installs over version 1.0, 1.1, or 1.2.
 
 Set **My language** once. The default is English. After that, Live Translator detects whatever language is spoken. Speech in another language is translated into yours. When you speak, it translates into the other person’s most recently detected language, including a third language that appears mid-conversation. The Auto pill shows the language currently detected. There is no language swap button and no second language picker.
 
@@ -15,6 +15,7 @@ Version 1.2 keeps the 1.1 speech routing fixes and adds live interruption handli
 - A small mode chip can switch between Auto, Both, Buds, and Phone.
 - My language, the last detected partner language, and mode are remembered the next time you open the app.
 - After the first language-pack download, translation can run offline.
+- **Offline languages** downloads translation packs on Wi-Fi and shows Translate, Hear, and Speak for each language. Lingala uses an optional pack of about 1.7 GB. Tshiluba and Kikongo are listed as not yet available.
 
 ## How language detection works
 
@@ -26,10 +27,10 @@ Until the other person has spoken, your speech is translated into Spanish.
 
 1. Copy `LiveTranslator.apk` to the Galaxy S23 Ultra.
 2. Open the file. If Android asks, allow installs from that app (Files or Chrome).
-3. Tap **Install**. This replaces version 1.0 or 1.1.
+3. Tap **Install**. This replaces version 1.0, 1.1, or 1.2.
 4. Open **Live Translator**.
 5. The first time you tap **Mic**, allow microphone, nearby devices / Bluetooth, and notifications. Camera is asked only if you use **Camera**.
-6. Connect to Wi-Fi the first time so language packs and any missing speech models can download.
+6. Connect to Wi-Fi, open **Offline languages**, and tap **Download all**. If Hear or Speak is still open, tap it and install the offline language or voice on the system screen. Lingala is a separate optional download.
 
 The APK is signed for sideloading. It is not a Play Store build.
 

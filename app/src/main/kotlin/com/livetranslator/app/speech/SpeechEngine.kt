@@ -45,6 +45,13 @@ class SpeechEngine(context: Context) {
     var onVad: ((MicSource, VadEvent, Float) -> Unit)? = null
     var onLevel: ((Float) -> Unit)? = null
     var onLanguage: ((String) -> Unit)? = null
+    @Volatile private var lastUtterance: ShortArray? = null
+
+    fun takeUtterance(): ShortArray? {
+        val pcm = lastUtterance
+        lastUtterance = null
+        return pcm
+    }
 
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(appContext)
 
@@ -59,6 +66,7 @@ class SpeechEngine(context: Context) {
         lastDetectedLanguage = null
         capture.onVad = { source, event, rms -> onVad?.invoke(source, event, rms) }
         capture.onLevel = { rms -> onLevel?.invoke(rms) }
+        capture.onUtterance = { pcm -> lastUtterance = pcm }
         if (!capture.start(mics)) return false
         running.set(true)
         mainHandler.post {
@@ -83,6 +91,7 @@ class SpeechEngine(context: Context) {
         if (capture.isHealthy()) return
         capture.onVad = { source, event, rms -> onVad?.invoke(source, event, rms) }
         capture.onLevel = { rms -> onLevel?.invoke(rms) }
+        capture.onUtterance = { pcm -> lastUtterance = pcm }
         if (capture.start(lastMics)) {
             capture.attachSink(pipeOut)
         }

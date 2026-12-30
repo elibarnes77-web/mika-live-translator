@@ -93,5 +93,22 @@ class ConversationLogicTest {
         assertEquals("he", Languages.normalize("iw-IL"))
         assertEquals("tl", Languages.normalize("fil-PH"))
         assertEquals("no", Languages.known("nb-NO")?.code)
+        assertEquals("yue", Languages.normalize("zh-HK"))
+        assertEquals("yue", Languages.normalize("yue-Hant-HK"))
+        assertEquals("ln", Languages.normalize("lin"))
+        assertEquals("zh", Languages.translateCode("yue"))
+    }
+
+    @Test
+    fun cantoneseParticlesAreDetectedSeparatelyFromMandarin() {
+        assertEquals("yue", ConversationLogic.pickDetectedLanguage(listOf("zh" to 0.9f), "你喺邊度呀？我唔知。"))
+        assertEquals("zh", ConversationLogic.pickDetectedLanguage(listOf("zh" to 0.9f), "你好，火车站在哪里？"))
+    }
+
+    @Test
+    fun lingalaHintsAreDetectedWithoutMlKit() {
+        assertEquals("ln", ConversationLogic.pickDetectedLanguage(emptyList(), "Mbote, nazali malamu mingi"))
+        assertEquals(true, ConversationLogic.preferLingalaTranscript("hello there", "nazali malamu mingi", "en"))
+        assertEquals(false, ConversationLogic.preferLingalaTranscript("Where is the station?", "hello", "en"))
     }
 }

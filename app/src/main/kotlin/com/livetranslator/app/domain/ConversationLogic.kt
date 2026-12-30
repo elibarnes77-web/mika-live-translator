@@ -51,8 +51,14 @@ object ConversationLogic {
             }
             .sortedByDescending { it.second }
 
+        heuristicLanguage(transcript)?.let { hinted ->
+            if (hinted == "ln" || hinted == "yue") return hinted
+        }
         val best = ranked.firstOrNull()
-        if (best != null && best.second >= 0.35f) return best.first
+        if (best != null && best.second >= 0.35f) {
+            if (best.first == "zh" && looksCantonese(transcript)) return "yue"
+            return best.first
+        }
         return heuristicLanguage(transcript)
     }
 
@@ -85,10 +91,29 @@ object ConversationLogic {
             SPANISH_HINTS.any { Regex("\\b$it\\b").containsMatchIn(text) }
         val looksEnglish = ENGLISH_HINTS.any { Regex("\\b$it\\b").containsMatchIn(text) }
         return when {
+            looksCantonese(transcript) -> "yue"
+            lingalaScore(transcript) >= 2 -> "ln"
             looksSpanish && !looksEnglish -> "es"
             looksEnglish && !looksSpanish -> "en"
             else -> null
         }
+    }
+
+    fun looksCantonese(transcript: String): Boolean =
+        CANTONESE_MARKS.any { transcript.contains(it) }
+
+    fun lingalaScore(transcript: String): Int {
+        val text = transcript.lowercase()
+        if (text.isBlank()) return 0
+        return LINGALA_HINTS.count { Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(text) }
+    }
+
+    fun preferLingalaTranscript(androidText: String, lingalaText: String, androidCode: String?): Boolean {
+        if (lingalaText.isBlank()) return false
+        val lingalaScore = lingalaScore(lingalaText)
+        val androidScore = lingalaScore(androidText)
+        if (lingalaScore >= 2 && lingalaScore > androidScore) return true
+        return androidText.isBlank() && lingalaScore >= 1
     }
 
     private fun isShortUtterance(transcript: String): Boolean {
@@ -104,5 +129,12 @@ object ConversationLogic {
     )
     private val ENGLISH_HINTS = listOf(
         "hello", "thanks", "please", "where", "what", "how", "the", "you",
+    )
+    private val CANTONESE_MARKS = listOf("嘅", "喺", "唔", "咗", "啲", "咩", "冇", "係", "佢", "哋", "嚟", "睇", "咁")
+    private val LINGALA_HINTS = listOf(
+        "nazali", "ozali", "tozali", "bazali", "ezali", "mingi", "ndenge", "boye",
+        "mbote", "malamu", "ndeko", "lingala", "nayebi", "oyebi", "tokende", "nakeyi",
+        "mpo", "soki", "sikoyo", "lelo", "lobi", "moto", "bato", "mwana", "mama",
+        "tata", "ndako", "biloko", "kosala", "koloba", "koyoka", "nayoki",
     )
 }

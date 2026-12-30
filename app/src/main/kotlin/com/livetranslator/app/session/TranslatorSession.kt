@@ -23,9 +23,16 @@ import com.livetranslator.app.domain.VadEvent
 import com.livetranslator.app.speech.SpeechEngine
 import com.livetranslator.app.speech.SpeechResult
 import android.graphics.Bitmap
+import com.livetranslator.app.offline.LingalaPack
+import com.livetranslator.app.speech.LingalaAsr
+import com.livetranslator.app.translate.LingalaTranslator
 import com.livetranslator.app.translate.OnDeviceTranslator
 import com.livetranslator.app.translate.TextReader
+import com.livetranslator.app.tts.LingalaTts
+import com.livetranslator.app.tts.SpeakResult
 import com.livetranslator.app.tts.SpeechPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -45,7 +52,11 @@ class TranslatorSession(
     private val prefs = PreferencesStore(appContext)
     private val router = AudioRouter(appContext)
     private val speech = SpeechEngine(appContext)
-    private val translator = OnDeviceTranslator()
+    private val lingalaPack = LingalaPack(appContext)
+    private val lingalaTranslator = LingalaTranslator(lingalaPack)
+    private val lingalaAsr = LingalaAsr(lingalaPack)
+    private val lingalaTts = LingalaTts(lingalaPack)
+    private val translator = OnDeviceTranslator(lingalaTranslator)
     private val textReader = TextReader()
     private val player = SpeechPlayer(appContext)
     private val queue = PlaybackQueue()
@@ -144,6 +155,7 @@ class TranslatorSession(
         playbackJob = null
         speech.stop()
         player.stop()
+        lingalaTts.stop()
         router.release()
         queue.clear()
         lastDetectedCode = null
@@ -168,6 +180,9 @@ class TranslatorSession(
         speech.destroy()
         player.shutdown()
         translator.close()
+        lingalaTranslator.close()
+        lingalaAsr.close()
+        lingalaTts.stop()
         textReader.close()
     }
 
@@ -422,8 +437,9 @@ class TranslatorSession(
             }
         }
         if (result.isFinal) bargeIn = false
-        if (!result.isFinal && result.text == lastPartialText) return
-        lastPartialText = if (result.isFinal) "" else result.text
+        val heard = maybeLingala(result)
+        if (!heard.isFinal && heard.text == lastPartialText) return
+        lastPartialText = if (heard.isFinal) "" else heard.text
         if (currentUtterance == 0L) {
             currentUtterance = utteranceIds.incrementAndGet()
             spokenClauses.clear()
@@ -432,16 +448,16 @@ class TranslatorSession(
         }
         val pair = _state.value.pair
         val transcriptCode = try {
-            translator.detectLanguage(result.text)
+            translator.detectLanguage(heard.text)
         } catch (error: Exception) {
             Log.w(TAG, "Transcript language ID failed", error)
             null
         }
         val detected = ConversationLogic.chooseSpokenLanguage(
-            recognizerCode = result.languageCode,
+            recognizerCode = heard.languageCode,
             transcriptCode = transcriptCode,
             myLanguage = pair.mine,
-            transcript = result.text,
+            transcript = heard.text,
             lastDetected = lastDetectedCode,
         )
         val decision = rememberDecision(pair, detected)
@@ -451,7 +467,7 @@ class TranslatorSession(
             translator.ensurePair(decision.source, decision.target) { status ->
                 _state.update { it.copy(status = status) }
             }
-            translator.translate(result.text, decision.source, decision.target)
+            translator.translate(heard.text, decision.source, decision.target)
         } catch (error: Exception) {
             Log.e(TAG, "Translation failed", error)
             _state.update {
@@ -465,7 +481,7 @@ class TranslatorSession(
         val line = ConversationLine(
             id = if (currentUtterance == 0L) utteranceIds.get() else currentUtterance,
             turn = turn,
-            original = result.text,
+            original = heard.text,
             translation = translated.orEmpty(),
         )
         _state.update {
@@ -475,8 +491,8 @@ class TranslatorSession(
             it.copy(
                 phase = if (player.isPlaying) SessionPhase.SPEAKING else SessionPhase.LISTENING,
                 turn = turn,
-                liveTranscript = result.text,
-                lastHeard = result.text,
+                liveTranscript = heard.text,
+                lastHeard = heard.text,
                 lastHeardLanguage = decision.source.nativeName,
                 lastTranslation = translated ?: it.lastTranslation,
                 lastTranslationLanguage = decision.target.nativeName,
@@ -487,7 +503,7 @@ class TranslatorSession(
             )
         }
         if (translated.isNullOrBlank()) return
-        val (ready, _) = ClauseSplitter.completedClauses(translated, result.isFinal)
+        val (ready, _) = ClauseSplitter.completedClauses(translated, heard.isFinal)
         val fresh = spokenClauses.takeFresh(ready)
         fresh.forEachIndexed { index, clause ->
             queue.enqueue(
@@ -502,9 +518,22 @@ class TranslatorSession(
                 ),
             )
         }
-        if (result.isFinal) {
+        if (heard.isFinal) {
             currentUtterance = 0L
             spokenClauses.clear()
+        }
+    }
+
+    private suspend fun maybeLingala(result: SpeechResult): SpeechResult {
+        if (!result.isFinal || !lingalaPack.hearReady()) return result
+        val pcm = speech.takeUtterance() ?: return result
+        val lingalaText = withContext(Dispatchers.Default) {
+            runCatching { lingalaAsr.recognize(pcm) }.getOrDefault("")
+        }
+        return if (ConversationLogic.preferLingalaTranscript(result.text, lingalaText, result.languageCode)) {
+            result.copy(text = lingalaText, languageCode = "ln")
+        } else {
+            result
         }
     }
 
@@ -531,12 +560,23 @@ class TranslatorSession(
                 status = if (chunk.catchUp) "Catching up" else speakingStatus(chunk.sink, chunk.languageTag),
             )
         }
-        val result = player.speak(
-            text = chunk.text,
-            locale = Locale.forLanguageTag(chunk.languageTag),
-            attributes = router.speechAttributes(chunk.sink),
-            voiceCallVolume = router.usesVoiceCallVolume(chunk.sink),
-        )
+        val result = if (Languages.normalize(chunk.languageTag) == "ln" && lingalaTts.ready()) {
+            try {
+                withContext(Dispatchers.IO) {
+                    lingalaTts.speak(chunk.text, router.speechAttributes(chunk.sink))
+                }
+                SpeakResult(spoken = true, engine = "lingala-pack")
+            } catch (error: Exception) {
+                SpeakResult(spoken = false, engine = "lingala-pack", message = error.message ?: "Could not speak Lingala.")
+            }
+        } else {
+            player.speak(
+                text = chunk.text,
+                locale = Locale.forLanguageTag(chunk.languageTag),
+                attributes = router.speechAttributes(chunk.sink),
+                voiceCallVolume = router.usesVoiceCallVolume(chunk.sink),
+            )
+        }
         rememberSpoken(chunk.text)
         speech.setTtsPlaying(false)
         router.restoreListeningRoute(_state.value.effectiveMode != AudioMode.PHONE)

@@ -18,7 +18,8 @@ object Languages {
         AppLanguage("de", "de-DE", "German", "Deutsch"),
         AppLanguage("it", "it-IT", "Italian", "Italiano"),
         AppLanguage("pt", "pt-BR", "Portuguese", "Português"),
-        AppLanguage("zh", "zh-CN", "Chinese", "中文"),
+        AppLanguage("zh", "zh-CN", "Mandarin Chinese", "中文"),
+        AppLanguage("yue", "yue-HK", "Cantonese", "廣東話"),
         AppLanguage("ja", "ja-JP", "Japanese", "日本語"),
         AppLanguage("ko", "ko-KR", "Korean", "한국어"),
         AppLanguage("ar", "ar-SA", "Arabic", "العربية"),
@@ -66,6 +67,7 @@ object Languages {
         AppLanguage("sk", "sk-SK", "Slovak", "Slovenčina"),
         AppLanguage("sl", "sl-SI", "Slovenian", "Slovenščina"),
         AppLanguage("sw", "sw-KE", "Swahili", "Kiswahili"),
+        AppLanguage("ln", "ln-CD", "Lingala", "Lingála"),
         AppLanguage("tl", "fil-PH", "Tagalog", "Tagalog"),
         AppLanguage("ta", "ta-IN", "Tamil", "தமிழ்"),
         AppLanguage("te", "te-IN", "Telugu", "తెలుగు"),
@@ -83,16 +85,38 @@ object Languages {
 
     fun normalize(code: String?): String? {
         if (code.isNullOrBlank() || code.equals("und", ignoreCase = true)) return null
-        val primary = code.substringBefore('-').substringBefore('_').lowercase()
-        return when (primary) {
-            "cmn", "yue" -> "zh"
-            "iw" -> "he"
-            "in" -> "id"
-            "fil" -> "tl"
-            "nb", "nn" -> "no"
+        val tag = code.trim().replace('_', '-')
+        val primary = tag.substringBefore('-').lowercase()
+        val region = tag.substringAfter('-', missingDelimiterValue = "").substringBefore('-').uppercase()
+        return when {
+            primary == "yue" -> "yue"
+            primary == "zh" && region in setOf("HK", "MO") -> "yue"
+            primary == "cmn" -> "zh"
+            primary == "iw" -> "he"
+            primary == "in" -> "id"
+            primary == "fil" -> "tl"
+            primary == "nb" || primary == "nn" -> "no"
+            primary == "lin" -> "ln"
             else -> primary
         }
     }
+
+    /** ML Kit has no Cantonese model. Written Cantonese uses the Chinese pack. */
+    fun translateCode(code: String): String = if (normalize(code) == "yue") "zh" else (normalize(code) ?: code)
+
+    fun usesLingalaPack(code: String): Boolean = normalize(code) == "ln"
+
+    fun speechCandidates(language: AppLanguage): List<String> = when (language.code) {
+        "yue" -> listOf("yue-HK", "zh-HK", "yue-Hant-HK", "zh-HK")
+        "zh" -> listOf("zh-CN", "cmn-Hans-CN", "zh-TW")
+        "ln" -> listOf("ln-CD", "ln-CG", "ln")
+        "sw" -> listOf("sw-KE", "sw-TZ", "sw")
+        "ar" -> listOf("ar-SA", "ar-EG", "ar")
+        "pt" -> listOf("pt-BR", "pt-PT", "pt")
+        "es" -> listOf("es-US", "es-ES", "es-MX", "es")
+        "fr" -> listOf("fr-FR", "fr-CA", "fr")
+        else -> listOf(language.speechTag, language.code)
+    }.distinct()
 
     fun speechTags(): List<String> = (
         all.map { it.speechTag } + EXTRA_SPEECH_TAGS
@@ -107,8 +131,13 @@ object Languages {
         "fr-CA",
         "pt-PT",
         "zh-TW",
+        "zh-HK",
+        "yue-HK",
+        "yue-Hant-HK",
         "cmn-Hans-CN",
         "cmn-Hant-TW",
+        "ln-CD",
+        "ln-CG",
         "iw-IL",
         "in-ID",
         "tl-PH",
