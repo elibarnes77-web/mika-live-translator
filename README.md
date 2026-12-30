@@ -14,7 +14,7 @@ A simple Android app that listens, translates, and speaks the translation out lo
 
 ## Install on the phone
 
-1. Copy `dist/LiveTranslator.apk` to the Galaxy S23 Ultra.
+1. Copy `LiveTranslator.apk` to the Galaxy S23 Ultra.
 2. Open the file. If Android asks, allow installs from that app (Files or Chrome).
 3. Tap **Install**.
 4. Open **Live Translator**.
