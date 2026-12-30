@@ -39,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -106,7 +107,12 @@ fun TranslatorScreen(
     updateTitle: String? = null,
     updateNotes: String? = null,
     updateProgress: String? = null,
+    updateProgressFraction: Float? = null,
+    updateFailed: Boolean = false,
+    updateDownloading: Boolean = false,
+    updateBrowserUrl: String? = null,
     onDownloadUpdate: () -> Unit = {},
+    onDownloadInBrowser: () -> Unit = {},
 ) {
     var pickingMine by remember { mutableStateOf(false) }
     var pickingTheir by remember { mutableStateOf(false) }
@@ -180,27 +186,6 @@ fun TranslatorScreen(
                     onCheckUpdates()
                 },
             )
-            if (updateTitle != null) {
-                Spacer(Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF1A2238))
-                        .padding(12.dp),
-                ) {
-                    Text(updateTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    if (!updateNotes.isNullOrBlank()) {
-                        Text(updateNotes, color = Color(0xFFD5DCF0), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-                    }
-                    if (!updateProgress.isNullOrBlank()) {
-                        Text(updateProgress, color = Color(0xFF3DDCFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-                    }
-                    TextButton(onClick = onDownloadUpdate) {
-                        Text(if (updateProgress == "Ready to install") "Install update" else "Download update")
-                    }
-                }
-            }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = liveStatus(state),
@@ -291,8 +276,22 @@ fun TranslatorScreen(
             },
         )
     }
+    if (updateTitle != null) {
+        UpdateDialog(
+            title = updateTitle,
+            notes = updateNotes,
+            progress = updateProgress,
+            progressFraction = updateProgressFraction,
+            failed = updateFailed,
+            downloading = updateDownloading,
+            browserUrl = updateBrowserUrl,
+            onDownload = onDownloadUpdate,
+            onDownloadInBrowser = onDownloadInBrowser,
+        )
+    }
     if (typing) {
         AlertDialog(
+            modifier = dialogInsets(),
             onDismissRequest = { typing = false },
             title = { Text("Type to translate") },
             text = {
@@ -611,10 +610,11 @@ private fun LanguagePickerDialog(
     onPick: (AppLanguage) -> Unit,
 ) {
     AlertDialog(
+        modifier = dialogInsets(),
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 LanguageSearchList(selectedCode = selected.code, onPick = onPick)
             }
         },
@@ -630,10 +630,11 @@ private fun TheirLanguageDialog(
     onPick: (AppLanguage?) -> Unit,
 ) {
     AlertDialog(
+        modifier = dialogInsets(),
         onDismissRequest = onDismiss,
         title = { Text("Their language") },
         text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 val autoSelected = selected == null
                 Text(
                     text = "Auto",
@@ -666,6 +667,88 @@ private fun TheirLanguageDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
+
+@Composable
+private fun UpdateDialog(
+    title: String,
+    notes: String?,
+    progress: String?,
+    progressFraction: Float?,
+    failed: Boolean,
+    downloading: Boolean,
+    browserUrl: String?,
+    onDownload: () -> Unit,
+    onDownloadInBrowser: () -> Unit,
+) {
+    val ready = progress == "Ready to install"
+    AlertDialog(
+        modifier = dialogInsets(),
+        onDismissRequest = {},
+        title = { Text(title) },
+        text = {
+            Column {
+                if (!notes.isNullOrBlank()) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(notes, color = Color(0xFFD5DCF0), fontSize = 13.sp)
+                    }
+                }
+                if (!progress.isNullOrBlank()) {
+                    Text(
+                        progress,
+                        color = if (failed) Color(0xFFFFB4AB) else Color(0xFF3DDCFF),
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                if (downloading) {
+                    Spacer(Modifier.height(8.dp))
+                    if (progressFraction != null) {
+                        LinearProgressIndicator(
+                            progress = { progressFraction.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFF3DDCFF),
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFF3DDCFF),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDownload, enabled = !downloading) {
+                Text(
+                    when {
+                        ready -> "Install update"
+                        failed -> "Retry"
+                        downloading -> "Downloading…"
+                        else -> "Download update"
+                    },
+                )
+            }
+        },
+        dismissButton = if (failed && !browserUrl.isNullOrBlank()) {
+            {
+                TextButton(onClick = onDownloadInBrowser) { Text("Download in browser") }
+            }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
+private fun dialogInsets(): Modifier =
+    Modifier
+        .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))
+        .padding(horizontal = 8.dp, vertical = 8.dp)
 
 private fun theirPillText(state: TranslatorUiState): String {
     val override = state.theirOverride

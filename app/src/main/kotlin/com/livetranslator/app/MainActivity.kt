@@ -1,6 +1,7 @@
 package com.livetranslator.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -78,6 +79,9 @@ class MainActivity : ComponentActivity() {
                             viewModel.showError("Microphone permission is needed to hear speech.")
                         }
                     }
+                    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission(),
+                    ) { }
                     val photoLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.TakePicturePreview(),
                     ) { bitmap ->
@@ -177,12 +181,28 @@ class MainActivity : ComponentActivity() {
                             updateTitle = update.title,
                             updateNotes = update.notes,
                             updateProgress = update.progress,
+                            updateProgressFraction = update.progressFraction,
+                            updateFailed = update.failed,
+                            updateDownloading = update.downloading,
+                            updateBrowserUrl = update.browserUrl,
                             onDownloadUpdate = {
                                 if (update.readyApk != null) {
                                     viewModel.installIntent()?.let { startActivity(it) }
-                                } else {
+                                } else if (!update.downloading) {
+                                    if (Build.VERSION.SDK_INT >= 33 &&
+                                        ContextCompat.checkSelfPermission(
+                                            this,
+                                            Manifest.permission.POST_NOTIFICATIONS,
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
                                     viewModel.downloadUpdate()
                                 }
+                            },
+                            onDownloadInBrowser = {
+                                val url = update.browserUrl ?: return@TranslatorScreen
+                                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
                             },
                         )
                     }
@@ -194,6 +214,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshDevices()
+        viewModel.refreshUpdateDownload()
     }
 
     private fun hasMicPermission(): Boolean =

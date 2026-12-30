@@ -106,6 +106,9 @@ fun VoiceScreen(
     }
     if (pendingName != null) {
         AlertDialog(
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))
+                .padding(8.dp),
             onDismissRequest = onCancelName,
             title = { Text("Name this voice") },
             text = {
@@ -118,6 +121,9 @@ fun VoiceScreen(
     val editing = renameId
     if (editing != null) {
         AlertDialog(
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))
+                .padding(8.dp),
             onDismissRequest = { renameId = null },
             title = { Text("Rename voice") },
             text = {

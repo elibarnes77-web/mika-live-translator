@@ -26,18 +26,26 @@ import com.livetranslator.app.session.TranslatorUiState
 import com.livetranslator.app.update.AppVersions
 import com.livetranslator.app.update.ReleaseUpdate
 import com.livetranslator.app.update.UpdateClient
+import com.livetranslator.app.update.UpdateDownloadSnapshot
+import com.livetranslator.app.update.UpdateDownloads
+import com.livetranslator.app.update.UpdateMessages
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 data class UpdateUi(
     val title: String? = null,
     val notes: String? = null,
     val progress: String? = null,
+    val progressFraction: Float? = null,
     val readyApk: String? = null,
+    val failed: Boolean = false,
+    val downloading: Boolean = false,
+    val browserUrl: String? = null,
 )
 
 class TranslatorViewModel(application: Application) : AndroidViewModel(application) {
@@ -69,6 +77,25 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
                 _setupError.value = error.message ?: "Could not prepare offline models."
             }
         }
+        UpdateDownloads.restore(application)
+        viewModelScope.launch {
+            UpdateDownloads.state.collect { snapshot ->
+                applyDownload(snapshot)
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                val phase = UpdateDownloads.state.value.phase
+                if (phase == UpdateDownloadSnapshot.PHASE_DOWNLOADING ||
+                    phase == UpdateDownloadSnapshot.PHASE_VERIFYING
+                ) {
+                    UpdateDownloads.refresh(getApplication())
+                    delay(500)
+                } else {
+                    delay(1_000)
+                }
+            }
+        }
         checkForUpdates(manual = false)
     }
 
@@ -94,46 +121,75 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
                 if (manual) _update.value = UpdateUi(title = "You have the latest version")
                 return@launch
             }
+            val download = UpdateDownloads.state.value
+            if (download.phase == UpdateDownloadSnapshot.PHASE_DOWNLOADING ||
+                download.phase == UpdateDownloadSnapshot.PHASE_VERIFYING ||
+                download.phase == UpdateDownloadSnapshot.PHASE_READY
+            ) {
+                pending = download.release ?: release
+                applyDownload(download)
+                return@launch
+            }
             pending = release
             _update.value = UpdateUi(
                 title = "Update available",
                 notes = release.notes.ifBlank { release.tag },
+                browserUrl = release.apkUrl,
             )
         }
     }
 
     fun downloadUpdate() {
-        val release = pending ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            val wifi = WifiGate.isWifi(getApplication())
-            if (!wifi) {
-                _update.value = _update.value.copy(progress = "Wi-Fi is recommended. The download is large.")
-            }
-            val apk = File(getApplication<Application>().cacheDir, "updates/${release.apkName}")
-            try {
-                UpdateClient.download(release, apk) { copied, total ->
-                    val label = if (total > 0) {
-                        "Downloading ${(copied * 100 / total).coerceAtMost(100)}%"
-                    } else {
-                        "Downloading…"
-                    }
-                    _update.value = _update.value.copy(title = "Update available", progress = label)
-                }
-                _update.value = _update.value.copy(progress = "Ready to install", readyApk = apk.absolutePath)
-            } catch (error: Exception) {
-                _update.value = _update.value.copy(progress = error.message ?: "Could not download the update.")
-            }
+        val release = pending ?: UpdateDownloads.state.value.release ?: return
+        pending = release
+        val retry = _update.value.failed
+        if (!WifiGate.isWifi(getApplication()) && !retry) {
+            _update.value = _update.value.copy(
+                title = "Update available",
+                progress = UpdateMessages.WIFI,
+                browserUrl = release.apkUrl,
+            )
         }
+        UpdateDownloads.start(getApplication(), release, retry = retry)
+    }
+
+    fun refreshUpdateDownload() {
+        UpdateDownloads.refresh(getApplication())
+        applyDownload(UpdateDownloads.state.value)
+    }
+
+    private fun applyDownload(snapshot: UpdateDownloadSnapshot) {
+        val release = snapshot.release ?: return
+        if (snapshot.phase == UpdateDownloadSnapshot.PHASE_IDLE) return
+        pending = release
+        val fraction = if (snapshot.total > 0L) {
+            (snapshot.copied.toFloat() / snapshot.total.toFloat()).coerceIn(0f, 1f)
+        } else {
+            null
+        }
+        _update.value = UpdateUi(
+            title = "Update available",
+            notes = release.notes.ifBlank { release.tag },
+            progress = snapshot.message,
+            progressFraction = if (snapshot.phase == UpdateDownloadSnapshot.PHASE_DOWNLOADING) fraction else null,
+            readyApk = snapshot.readyPath,
+            failed = snapshot.phase == UpdateDownloadSnapshot.PHASE_FAILED,
+            downloading = snapshot.phase == UpdateDownloadSnapshot.PHASE_DOWNLOADING ||
+                snapshot.phase == UpdateDownloadSnapshot.PHASE_VERIFYING,
+            browserUrl = release.apkUrl,
+        )
     }
 
     fun installIntent(): Intent? {
         val path = _update.value.readyApk ?: return null
         val app = getApplication<Application>()
+        val apk = File(path)
+        if (!apk.isFile) return null
         if (Build.VERSION.SDK_INT >= 26 && !app.packageManager.canRequestPackageInstalls()) {
             return Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", File(path))
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", apk)
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

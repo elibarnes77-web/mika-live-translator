@@ -39,8 +39,8 @@ android {
     applicationId = "com.livetranslator.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 9
-    versionName = "2.1.0"
+    versionCode = 10
+    versionName = "2.1.1"
     ndk {
       abiFilters += "arm64-v8a"
     }
