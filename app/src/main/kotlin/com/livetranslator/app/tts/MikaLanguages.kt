@@ -1,19 +1,16 @@
 package com.livetranslator.app.tts
 
 import com.livetranslator.app.domain.Languages
+import com.livetranslator.app.domain.Voices
 
 /**
- * Maps Live Translator language tags onto the Jasmine kit codes.
- * zh-HK and zh-MO become Cantonese. Other app languages have no kit voice.
+ * Maps Live Translator language tags onto the speech kit codes.
+ * zh-HK and zh-MO become Cantonese.
  */
 object MikaLanguages {
-    private val kitCodes = setOf(
-        "en", "es", "fr", "ja", "zh", "yue", "ru", "pt", "it", "de", "hi", "ko", "ar", "sw", "ln", "kg", "lua",
-    )
-
     fun kitCode(languageTag: String): String? {
         val normalized = Languages.normalize(languageTag) ?: return null
-        if (normalized !in kitCodes) return null
+        if (Languages.known(normalized) == null) return null
         val tag = languageTag.trim().replace('_', '-')
         return when (normalized) {
             "yue" -> "yue"
@@ -29,9 +26,12 @@ object MikaLanguages {
     fun experimental(languageTag: String): Boolean =
         Languages.normalize(languageTag) in setOf("yue", "ln", "kg", "lua")
 
-    fun note(ready: Boolean): String = when {
-        !ready -> "Mika's voice is starting."
-        else -> "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen."
+    fun note(ready: Boolean, voiceId: String = Voices.jasmine.id): String {
+        val voice = Voices.known(voiceId)
+        return when {
+            !ready -> "${voice.label} is starting."
+            else -> "${voice.label} is speaking. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen."
+        }
     }
 
     const val UNAVAILABLE = "voice unavailable for this language"

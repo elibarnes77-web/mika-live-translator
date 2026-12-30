@@ -137,7 +137,7 @@ object UpdateClient {
                 instanceFollowRedirects = false
                 connectTimeout = 20_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "LiveTranslator/2.0.0")
+                setRequestProperty("User-Agent", "LiveTranslator/2.1.0")
                 setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream, */*")
                 if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
             }

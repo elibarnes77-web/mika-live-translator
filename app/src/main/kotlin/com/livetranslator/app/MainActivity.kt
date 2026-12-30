@@ -28,6 +28,7 @@ import com.livetranslator.app.ui.AboutScreen
 import com.livetranslator.app.ui.LanguagesScreen
 import com.livetranslator.app.ui.SetupScreen
 import com.livetranslator.app.ui.TranslatorScreen
+import com.livetranslator.app.ui.VoiceScreen
 import com.livetranslator.app.ui.TranslatorViewModel
 import com.livetranslator.app.ui.theme.LiveTranslatorTheme
 import kotlinx.coroutines.launch
@@ -49,6 +50,8 @@ class MainActivity : ComponentActivity() {
                     val update by viewModel.update.collectAsStateWithLifecycle()
                     var showLanguages by remember { mutableStateOf(false) }
                     var showAbout by remember { mutableStateOf(false) }
+                    var showVoice by remember { mutableStateOf(false) }
+                    var voiceId by remember { mutableStateOf(viewModel.currentVoice()) }
                     val scope = rememberCoroutineScope()
                     val permissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestMultiplePermissions(),
@@ -84,6 +87,14 @@ class MainActivity : ComponentActivity() {
                         !ready -> SetupScreen(setupMessage, setupProgress, setupError)
                         showLanguages -> LanguagesScreen(onBack = { showLanguages = false })
                         showAbout -> AboutScreen(onBack = { showAbout = false })
+                        showVoice -> VoiceScreen(
+                            selectedId = voiceId,
+                            onPick = { id ->
+                                viewModel.setVoice(id)
+                                voiceId = id
+                            },
+                            onBack = { showVoice = false },
+                        )
                         else -> TranslatorScreen(
                             state = state,
                             onStartStop = {
@@ -111,6 +122,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onReplay = viewModel::replay,
                             onOffline = { showLanguages = true },
+                            onVoice = { showVoice = true },
+                            onToggleRepeatEnglish = { viewModel.setRepeatEnglish(!state.repeatEnglish) },
                             onAbout = { showAbout = true },
                             onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
                             updateTitle = update.title,

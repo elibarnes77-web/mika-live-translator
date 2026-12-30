@@ -1,0 +1,7 @@
+# One voice per line. Adding a voice is a style file plus one line here.
+# id|file|engine|speed|ratio|clauseMs|sentenceMs|lengthen|label|detail
+# engine jasmine keeps the original Jasmine path. Other voices use the settings on the line.
+jasmine|jasmine.bin|jasmine|0.66|1.0|60|800|true|Mika Jasmine|Default. The original Jasmine voice.
+luma|luma.bin|styled|0.83|0.985|60|470|true|Mika Luma Soft|The original Luma Soft voice.
+edric|npc_m04.bin|styled|1.0|1.0|0|0|false|Edric|Edric Vale
+perrin|npc_m09.bin|styled|1.0|1.0|0|0|false|Perrin|Perrin Lark

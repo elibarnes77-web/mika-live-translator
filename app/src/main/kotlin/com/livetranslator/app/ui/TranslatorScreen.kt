@@ -99,6 +99,8 @@ fun TranslatorScreen(
     onCamera: () -> Unit,
     onReplay: (ConversationLine) -> Unit,
     onOffline: () -> Unit,
+    onVoice: () -> Unit = {},
+    onToggleRepeatEnglish: () -> Unit = {},
     onAbout: () -> Unit = {},
     onCheckUpdates: () -> Unit = {},
     updateTitle: String? = null,
@@ -160,6 +162,14 @@ fun TranslatorScreen(
                 onOffline = {
                     menuOpen = false
                     onOffline()
+                },
+                onVoice = {
+                    menuOpen = false
+                    onVoice()
+                },
+                repeatEnglish = state.repeatEnglish,
+                onToggleRepeatEnglish = {
+                    onToggleRepeatEnglish()
                 },
                 onAbout = {
                     menuOpen = false
@@ -315,6 +325,9 @@ private fun Header(
     voiceNote: String,
     onTestVoice: () -> Unit,
     onOffline: () -> Unit,
+    onVoice: () -> Unit,
+    repeatEnglish: Boolean,
+    onToggleRepeatEnglish: () -> Unit,
     onAbout: () -> Unit,
     onCheckUpdates: () -> Unit,
 ) {
@@ -354,6 +367,11 @@ private fun Header(
             )
             DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
                 DropdownMenuItem(text = { Text("Test voice") }, onClick = onTestVoice)
+                DropdownMenuItem(text = { Text("Voice") }, onClick = onVoice)
+                DropdownMenuItem(
+                    text = { Text(if (repeatEnglish) "Repeat in English: On" else "Repeat in English: Off") },
+                    onClick = onToggleRepeatEnglish,
+                )
                 DropdownMenuItem(text = { Text("Languages") }, onClick = onOffline)
                 DropdownMenuItem(text = { Text("Check for updates") }, onClick = onCheckUpdates)
                 DropdownMenuItem(text = { Text("About") }, onClick = onAbout)
@@ -444,6 +462,14 @@ private fun ConversationList(
                     alignEnd = true,
                     onReplay = { onReplay(line) },
                 )
+                if (line.englishRepeat.isNotBlank()) {
+                    Bubble(
+                        text = line.englishRepeat,
+                        color = Color(0xFF3D4C78),
+                        alignEnd = true,
+                        onReplay = null,
+                    )
+                }
             }
         }
     }
@@ -588,21 +614,8 @@ private fun LanguagePickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Languages.all.forEach { language ->
-                    val selectedNow = language.code == selected.code
-                    Text(
-                        text = "${languageFlag(language.code)}  ${language.nativeName}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selectedNow) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                            .clickable { onPick(language) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        color = Color.White,
-                    )
-                }
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                LanguageSearchList(selectedCode = selected.code, onPick = onPick)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
@@ -620,7 +633,7 @@ private fun TheirLanguageDialog(
         onDismissRequest = onDismiss,
         title = { Text("Their language") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                 val autoSelected = selected == null
                 Text(
                     text = "Auto",
@@ -640,20 +653,11 @@ private fun TheirLanguageDialog(
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
-                Languages.all.filter { it.code != mine.code }.forEach { language ->
-                    val selectedNow = language.code == selected?.code
-                    Text(
-                        text = "${languageFlag(language.code)}  ${language.nativeName}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selectedNow) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                            .clickable { onPick(language) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        color = Color.White,
-                    )
-                }
+                LanguageSearchList(
+                    selectedCode = selected?.code,
+                    excludeCode = mine.code,
+                    onPick = { onPick(it) },
+                )
             }
         },
         confirmButton = {
@@ -694,7 +698,7 @@ private fun IdlePreview() {
         TranslatorScreen(
             state = TranslatorUiState(
                 mikaReady = true,
-                voiceNote = "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
+                voiceNote = "Mika Jasmine is speaking. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
             ),
             onStartStop = {},
             onPickMine = {},
@@ -720,7 +724,7 @@ private fun ConversationPreview() {
                 effectiveMode = AudioMode.BOTH,
                 running = true,
                 mikaReady = true,
-                voiceNote = "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
+                voiceNote = "Mika Jasmine is speaking. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
                 phase = SessionPhase.LISTENING,
                 turn = ConversationTurn.YOU,
                 detectedLanguageLabel = "Auto · Español",
@@ -752,7 +756,7 @@ private fun TheirOverridePreview() {
             state = TranslatorUiState(
                 theirOverride = Languages.byCode("fr"),
                 mikaReady = true,
-                voiceNote = "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
+                voiceNote = "Mika Jasmine is speaking. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
                 detectedLanguageLabel = "Auto · Español",
             ),
             onStartStop = {},
@@ -776,7 +780,7 @@ private fun VoiceUnavailablePreview() {
         TranslatorScreen(
             state = TranslatorUiState(
                 mikaReady = true,
-                voiceNote = "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
+                voiceNote = "Mika Jasmine is speaking. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
                 voiceMessage = "voice unavailable for this language",
                 detectedLanguageLabel = "Auto · 廣東話",
                 lines = listOf(

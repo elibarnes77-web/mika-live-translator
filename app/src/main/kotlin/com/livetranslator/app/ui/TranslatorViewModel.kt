@@ -133,6 +133,9 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun setRepeatEnglish(enabled: Boolean) = session.setRepeatEnglish(enabled)
+    fun setVoice(id: String) = session.setVoice(id)
+    fun currentVoice(): String = session.currentVoice()
     fun setMine(language: AppLanguage) = session.setMine(language)
     fun setTheirOverride(language: AppLanguage?) = session.setTheirOverride(language)
     fun cycleMode() = session.cycleMode()

@@ -88,10 +88,13 @@ public final class LocalSynth implements AutoCloseable {
         }
     }
     public synchronized void generate(String text,String langCode,final Sink sink)throws Exception{
+        generate(text,langCode,"jasmine",sink);
+    }
+    public synchronized void generate(String text,String langCode,String voice,final Sink sink)throws Exception{
         if(closed||text==null||text.trim().isEmpty()||!sink.active())return;
         LanguagePhones.language(langCode);
         warmUp();
-        engine.speak(text,langCode,new Speech.Sink(){
+        engine.speak(text,langCode,voice,new Speech.Sink(){
             public boolean active(){return !closed&&sink.active();}
             public boolean write(byte[] pcm){return active()&&sink.write(pcm);}
         });

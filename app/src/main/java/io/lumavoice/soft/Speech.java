@@ -19,6 +19,15 @@ public final class Speech implements AutoCloseable {
     private final OrtEnvironment env;
     private final OrtSession session;
     private final FloatBuffer jasmineStyles;
+    private final Map<String,Voice> voices=new LinkedHashMap<>();
+    private static final class Voice {
+        final String engine; final FloatBuffer styles; final float speed; final double ratio;
+        final int clauseMs; final int sentenceMs; final boolean lengthen;
+        Voice(String engine,FloatBuffer styles,float speed,double ratio,int clauseMs,int sentenceMs,boolean lengthen){
+            this.engine=engine; this.styles=styles; this.speed=speed; this.ratio=ratio;
+            this.clauseMs=clauseMs; this.sentenceMs=sentenceMs; this.lengthen=lengthen;
+        }
+    }
 
     public static native boolean init(String path);
     public static native String convert(String phrase);
@@ -43,6 +52,7 @@ public final class Speech implements AutoCloseable {
         if(!model.isFile() || model.length()!=92361271L)throw new IOException("Expected Kokoro v1.0 int8 model");
         if (!init(dir.getAbsolutePath())) throw new IOException("English pronunciation data could not be loaded.");
         jasmineStyles=table(dir,"jasmine.bin");
+        loadVoices(dir);
         env=OrtEnvironment.getEnvironment();
         try(OrtSession.SessionOptions opts = new OrtSession.SessionOptions()){
             opts.setIntraOpNumThreads(Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors())));
@@ -200,6 +210,52 @@ public final class Speech implements AutoCloseable {
     /** Jasmine only. 0.66 tempo, neutral pitch, 800 ms between sentences and
      * at the end. Deliver on a worker thread to a 24 kHz mono PCM16 sink. */
     public synchronized void speak(String text,String langCode,Sink sink)throws Exception{
+        speakJasmine(text,langCode,sink);
+    }
+
+    /** Voice ids come from voices.txt. Jasmine keeps the original path. */
+    public synchronized void speak(String text,String langCode,String voice,Sink sink)throws Exception{
+        if(voice==null || voice.equals("jasmine")){
+            speakJasmine(text,langCode,sink);
+            return;
+        }
+        Voice chosen=voices.get(voice);
+        if(chosen==null)throw new IOException("Unknown voice");
+        if("jasmine".equals(chosen.engine)){
+            speakJasmine(text,langCode,sink);
+            return;
+        }
+        speakStyled(text,langCode,sink,chosen.styles,chosen.speed,chosen.ratio,chosen.clauseMs,chosen.sentenceMs,chosen.lengthen);
+    }
+
+    private void loadVoices(File dir)throws IOException {
+        File list=new File(dir,"voices.txt");
+        if(!list.isFile())throw new IOException("Missing voices.txt");
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(new FileInputStream(list),"UTF-8"))){
+            String line;
+            while((line=reader.readLine())!=null){
+                line=line.trim();
+                if(line.isEmpty() || line.startsWith("#"))continue;
+                String[] parts=line.split("\\|",-1);
+                if(parts.length!=10)throw new IOException("Bad voice line");
+                String id=parts[0];
+                voices.put(id,new Voice(parts[2],table(dir,parts[1]),Float.parseFloat(parts[3]),Double.parseDouble(parts[4]),
+                    Integer.parseInt(parts[5]),Integer.parseInt(parts[6]),Boolean.parseBoolean(parts[7])));
+            }
+        }
+        if(!voices.containsKey("jasmine"))throw new IOException("Jasmine voice is missing");
+    }
+
+    /** Host preview for a style table that is not one of the four shipped voices. */
+    public synchronized void speakTable(String text,String langCode,FloatBuffer styles,Sink sink)throws Exception{
+        speakStyled(text,langCode,sink,styles,1.0f,1.0,0,0,false);
+    }
+
+    public static FloatBuffer readTable(File file) throws IOException {
+        return table(file.getParentFile(), file.getName());
+    }
+
+    private synchronized void speakJasmine(String text,String langCode,Sink sink)throws Exception{
         if(text==null || text.trim().isEmpty() || !sink.active())return;
         String code=LanguagePhones.language(langCode);
         boolean english="en".equals(code);
@@ -239,6 +295,47 @@ public final class Speech implements AutoCloseable {
         }
         if(!spoken && sink.active())throw new IOException("No pronounceable text");
         if(spoken && sink.active())sink.write(new byte[800*48]);
+    }
+
+    private void speakStyled(String text,String langCode,Sink sink,FloatBuffer styles,float speed,double ratio,int clauseMs,int sentenceMs,boolean lengthen)throws Exception{
+        if(text==null || text.trim().isEmpty() || !sink.active())return;
+        String code=LanguagePhones.language(langCode);
+        boolean english="en".equals(code);
+        boolean compact=code.equals("ja")||code.equals("zh")||code.equals("yue");
+        boolean spoken=false;
+        int gap=0;
+        for(String sentence:sentences(text,english)){
+            List<String> blocks=new ArrayList<>();
+            split(blocks,sentence,compact?56:210);
+            for(String block:blocks){
+                if(!sink.active())return;
+                String phones=english?phonemes(block):convertLang(block,code);
+                if(phones==null)throw new IOException("Speech.init failed or no pronunciation");
+                List<String> render=new ArrayList<>();
+                split(render,phones,LIMIT);
+                String plain=english?block.replace("Ee lye","Eli").replace("Realm Forge","RealmForge"):block;
+                int words=plain.trim().split("\\s+").length;
+                double seconds=(!lengthen || compact)?0:Math.max(0,words/1.6-.8);
+                for(String ipa:render){
+                    if(!sink.active())return;
+                    if(!ipa.matches(".*[\\p{L}].*"))continue;
+                    for(int i=0;i<ipa.length();i++)
+                        if(VOCAB.indexOf(ipa.charAt(i))<=0)throw new IOException("Unmapped phoneme");
+                    if(gap>0 && spoken && !sink.write(new byte[gap*48]))return;
+                    int desired=lengthen?(int)Math.round(seconds*RATE*ipa.length()/Math.max(1,phones.length())):0;
+                    byte[] pcm=samples(generate(ipa,speed,styles),ratio,desired);
+                    if(!sink.active())return;
+                    if(pcm.length>0){
+                        spoken=true;
+                        if(!sink.write(pcm))return;
+                        gap=clauseMs;
+                    }
+                }
+            }
+            gap=sentenceMs;
+        }
+        if(!spoken && sink.active())throw new IOException("No pronounceable text");
+        if(spoken && sink.active() && sentenceMs>0)sink.write(new byte[sentenceMs*48]);
     }
     @Override public synchronized void close()throws OrtException {session.close();}
 }

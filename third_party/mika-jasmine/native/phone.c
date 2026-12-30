@@ -88,7 +88,10 @@ JNIEXPORT jstring JNICALL Java_io_lumavoice_soft_LanguagePhones_raw(JNIEnv *j,jc
     if(!lang || !input) return NULL;
     const char *code=(*j)->GetStringUTFChars(j,lang,NULL);
     if(!code) return NULL;
-    const char *names[]={"en-us","es","es-419","fr","fr-fr","ru","pt-br","pt","it","de","hi","ko","ar","sw",NULL};
+    const char *names[]={"en-us","es","es-419","fr","fr-fr","ru","pt-br","pt","it","de","hi","ko","ar","sw",
+        "tr","pl","ca","nl","sv","id","fi","vi","he","uk","el","ms","cs","ro","da","hu","ta","no","th","ur",
+        "hr","bg","lt","ml","cy","sk","fa","lv","bn","sr","az","sl","kn","et","mk","is","hy","ne","bs","kk",
+        "sq","mr","pa","si","af","ka","be","sd","gu","am","uz","ht","lb","my","ba",NULL};
     jstring result=NULL;
     for(int k=0;names[k];++k) if(strcmp(code,names[k])==0) {
         pthread_mutex_lock(&gate);

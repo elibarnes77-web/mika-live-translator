@@ -39,6 +39,15 @@ final class LanguagePhones {
             case "ln": case "lin": return "ln";
             case "kg": case "kon": return "kg";
             case "lua": case "tshiluba": return "lua"; // lu means Luba-Katanga
+            case "nb": case "nn": case "no": case "nor": return "no";
+            case "tr": case "pl": case "ca": case "nl": case "sv": case "id": case "fi": case "vi":
+            case "he": case "uk": case "el": case "ms": case "cs": case "ro": case "da": case "hu":
+            case "ta": case "th": case "ur": case "hr": case "bg": case "lt": case "ml": case "cy":
+            case "sk": case "fa": case "lv": case "bn": case "sr": case "az": case "sl": case "kn":
+            case "et": case "mk": case "is": case "hy": case "ne": case "bs": case "kk": case "sq":
+            case "mr": case "pa": case "si": case "af": case "ka": case "be": case "sd": case "gu":
+            case "am": case "uz": case "ht": case "lb": case "my": case "ba":
+                return id;
             default: throw new IllegalArgumentException("Unsupported speech language: "+tag);
         }
     }
@@ -114,6 +123,7 @@ final class LanguagePhones {
             .replace("ɢ","ɡ").replace("ʏ","y")
             .replace("ʕ","ʔ").replace("ħ","h")
             .replace("ɺ","ɾ").replace("ʷ","w").replace("ˠ","").replace("ˤ","").replace("ᵐ","m")
-            .replace("ʱ","ʰ").replace("ᶿ","θ");
+            .replace("ʱ","ʰ").replace("ᶿ","θ")
+            .replace("ʉ","y").replace("ε","ɛ");
     }
 }

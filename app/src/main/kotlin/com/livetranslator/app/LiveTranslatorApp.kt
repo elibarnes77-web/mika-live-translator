@@ -1,6 +1,7 @@
 package com.livetranslator.app
 
 import android.app.Application
+import com.livetranslator.app.domain.Voices
 import com.livetranslator.app.session.TranslatorSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ class LiveTranslatorApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        assets.open("voices.txt").bufferedReader().use { Voices.install(it.readText()) }
         session = TranslatorSession(this, scope)
     }
 }

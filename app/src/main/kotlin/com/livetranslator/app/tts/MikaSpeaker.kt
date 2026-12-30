@@ -1,6 +1,7 @@
 package com.livetranslator.app.tts
 
 import android.content.Context
+import com.livetranslator.app.data.PreferencesStore
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -13,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 class MikaSpeaker(context: Context) {
     private val appContext = context.applicationContext
+    private val prefs = PreferencesStore(appContext)
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
     private val generation = AtomicLong(0)
     private val lock = Any()
@@ -68,7 +70,7 @@ class MikaSpeaker(context: Context) {
             }
             isPlaying = true
             var writtenBytes = 0
-            engine.generate(text, kitCode, object : LocalSynth.Sink {
+            engine.generate(text, kitCode, prefs.loadVoice(), object : LocalSynth.Sink {
                 override fun active(): Boolean = token == generation.get()
                 override fun write(pcm: ByteArray): Boolean {
                     if (!active()) return false

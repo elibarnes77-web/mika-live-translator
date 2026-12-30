@@ -5,6 +5,7 @@ import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.domain.AudioMode
 import com.livetranslator.app.domain.LanguagePair
 import com.livetranslator.app.domain.Languages
+import com.livetranslator.app.domain.Voices
 
 class PreferencesStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -48,6 +49,18 @@ class PreferencesStore(context: Context) {
         prefs.edit().putString(KEY_THEIR_OVERRIDE, language?.code ?: AUTO).apply()
     }
 
+    fun loadRepeatEnglish(): Boolean = prefs.getBoolean(KEY_REPEAT_ENGLISH, false)
+
+    fun saveRepeatEnglish(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REPEAT_ENGLISH, enabled).apply()
+    }
+
+    fun loadVoice(): String = Voices.known(prefs.getString(KEY_VOICE, null)).id
+
+    fun saveVoice(id: String) {
+        prefs.edit().putString(KEY_VOICE, Voices.known(id).id).apply()
+    }
+
     fun lastUpdateCheckMs(): Long = prefs.getLong(KEY_UPDATE_CHECK, 0L)
 
     fun saveUpdateCheckMs(now: Long) {
@@ -61,6 +74,8 @@ class PreferencesStore(context: Context) {
         private const val KEY_MODE = "mode"
         private const val KEY_THEIR_OVERRIDE = "their_override"
         private const val KEY_UPDATE_CHECK = "update_check_ms"
+        private const val KEY_VOICE = "voice"
+        private const val KEY_REPEAT_ENGLISH = "repeat_english"
         private const val AUTO = "auto"
     }
 }

@@ -67,7 +67,8 @@ class TranslatorSession(
             pair = prefs.loadPair(),
             modeOverride = prefs.loadModeOverride(),
             theirOverride = prefs.loadTheirOverride(),
-            voiceNote = MikaLanguages.note(ready = false),
+            voiceNote = MikaLanguages.note(ready = false, prefs.loadVoice()),
+            repeatEnglish = prefs.loadRepeatEnglish(),
         ),
     )
     val state: StateFlow<TranslatorUiState> = _state
@@ -81,6 +82,9 @@ class TranslatorSession(
     private var ttsStartedAtMs = 0L
     private var lastPartialText = ""
     private var lastDetectedCode: String? = null
+    private val englishRepeats = java.util.concurrent.ConcurrentHashMap<Long, EnglishRepeatJob>()
+
+    private data class EnglishRepeatJob(val text: String, val sink: SpeakerSink)
 
     init {
         refreshDevices()
@@ -123,6 +127,18 @@ class TranslatorSession(
         val override = language?.takeIf { it.code != mine.code }
         prefs.saveTheirOverride(override)
         _state.update { it.copy(theirOverride = override) }
+    }
+
+    fun setVoice(id: String) {
+        prefs.saveVoice(id)
+        _state.update { it.copy(voiceNote = MikaLanguages.note(it.mikaReady, prefs.loadVoice())) }
+    }
+
+    fun currentVoice(): String = prefs.loadVoice()
+
+    fun setRepeatEnglish(enabled: Boolean) {
+        prefs.saveRepeatEnglish(enabled)
+        _state.update { it.copy(repeatEnglish = enabled) }
     }
 
     fun showUiError(message: String) {
@@ -168,6 +184,7 @@ class TranslatorSession(
         stopPlayback()
         router.release()
         queue.clear()
+        englishRepeats.clear()
         lastDetectedCode = null
         _state.update {
             it.copy(
@@ -219,6 +236,9 @@ class TranslatorSession(
             _state.value.theirOverride ?: pair.theirs
         }
         speakStandalone(line.translation, target.speechTag, SpeakerSink.PHONE)
+        if (line.sourceCode.isNotBlank() && line.targetCode.isNotBlank()) {
+            repeatEnglishIfNeeded(line.original, line.sourceCode, line.targetCode, line.id, SpeakerSink.PHONE)
+        }
     }
 
     private suspend fun translateExternal(text: String, turn: ConversationTurn) {
@@ -232,11 +252,15 @@ class TranslatorSession(
             val detected = translator.detectLanguage(trimmed)
             val decision = rememberDecision(pair, detected)
             val translated = translator.translate(trimmed, decision.source, decision.target)
+            val english = englishForRepeat(trimmed, decision.source, decision.target)
             val line = ConversationLine(
                 id = utteranceIds.incrementAndGet(),
                 turn = turn,
                 original = trimmed,
                 translation = translated,
+                sourceCode = decision.source.code,
+                targetCode = decision.target.code,
+                englishRepeat = english.orEmpty(),
             )
             _state.update {
                 it.copy(
@@ -248,6 +272,7 @@ class TranslatorSession(
                 )
             }
             speakStandalone(translated, decision.target.speechTag, SpeakerSink.PHONE)
+            if (!english.isNullOrBlank()) speakEnglishRepeat(english, SpeakerSink.PHONE)
         } catch (error: Exception) {
             Log.e(TAG, "Typed translation failed", error)
             val message = friendlyError(error, error.message ?: "Could not translate that text.")
@@ -400,6 +425,7 @@ class TranslatorSession(
                 bargeIn = true
                 speech.markBargeIn()
                 stopPlayback()
+                englishRepeats.clear()
                 val result = queue.interrupt(System.currentTimeMillis())
                 queue.offerCatchUp(result.catchUp)
                 _state.update {
@@ -427,6 +453,7 @@ class TranslatorSession(
             bargeIn = true
             speech.markBargeIn()
             stopPlayback()
+            englishRepeats.clear()
             val interrupted = queue.interrupt(System.currentTimeMillis())
             queue.offerCatchUp(interrupted.catchUp)
             _state.update {
@@ -441,6 +468,7 @@ class TranslatorSession(
             currentUtterance = utteranceIds.incrementAndGet()
             spokenClauses.clear()
             val dropped = queue.dropOlderThan(currentUtterance)
+            englishRepeats.keys.removeIf { it < currentUtterance }
             if (dropped.isNotEmpty() && outputPlaying()) stopPlayback()
         }
         val pair = _state.value.pair
@@ -475,11 +503,23 @@ class TranslatorSession(
             }
             null
         }
+        val lineId = if (currentUtterance == 0L) utteranceIds.get() else currentUtterance
+        val english = if (heard.isFinal && !translated.isNullOrBlank()) {
+            englishForRepeat(heard.text, decision.source, decision.target)
+        } else {
+            null
+        }
+        if (heard.isFinal && !english.isNullOrBlank()) {
+            englishRepeats[lineId] = EnglishRepeatJob(english, listenerSink())
+        }
         val line = ConversationLine(
-            id = if (currentUtterance == 0L) utteranceIds.get() else currentUtterance,
+            id = lineId,
             turn = turn,
             original = heard.text,
             translation = translated.orEmpty(),
+            sourceCode = decision.source.code,
+            targetCode = decision.target.code,
+            englishRepeat = english.orEmpty(),
         )
         _state.update {
             val lines = it.lines.toMutableList()
@@ -525,11 +565,21 @@ class TranslatorSession(
         while (_state.value.running) {
             val chunk = queue.poll()
             if (chunk == null) {
-                delay(40)
+                val repeat = takeReadyRepeat()
+                if (repeat != null) {
+                    speakEnglishRepeat(repeat.text, repeat.sink)
+                } else {
+                    delay(40)
+                }
                 continue
             }
             speakChunk(chunk)
             queue.completeCurrent()
+            val repeat = englishRepeats[chunk.utteranceId]
+            if (repeat != null && queue.snapshot().none { it.utteranceId == chunk.utteranceId }) {
+                englishRepeats.remove(chunk.utteranceId)
+                speakEnglishRepeat(repeat.text, repeat.sink)
+            }
         }
     }
 
@@ -602,6 +652,78 @@ class TranslatorSession(
         translator.ensurePair(pair.mine, outgoing, onStatus)
     }
 
+    private fun englishForRepeat(original: String, source: AppLanguage, target: AppLanguage): String? {
+        if (!com.livetranslator.app.domain.EnglishRepeat.needed(_state.value.repeatEnglish, target.code)) return null
+        return try {
+            if (com.livetranslator.app.domain.EnglishRepeat.usesTranscript(source.code)) {
+                original.trim().ifBlank { null }
+            } else {
+                translator.translate(original, source, Languages.english).trim().ifBlank { null }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "English repeat translation failed", error)
+            null
+        }
+    }
+
+    private suspend fun repeatEnglishIfNeeded(
+        original: String,
+        sourceCode: String,
+        targetCode: String,
+        lineId: Long,
+        sink: SpeakerSink,
+    ) {
+        val source = Languages.known(sourceCode) ?: return
+        val target = Languages.known(targetCode) ?: return
+        val english = englishForRepeat(original, source, target) ?: return
+        _state.update { current ->
+            current.copy(
+                lines = current.lines.map { line ->
+                    if (line.id == lineId) line.copy(englishRepeat = english) else line
+                },
+            )
+        }
+        speakEnglishRepeat(english, sink)
+    }
+
+    private fun listenerSink(): SpeakerSink {
+        val mode = _state.value.effectiveMode
+        return if (mode == AudioMode.BUDS || mode == AudioMode.BOTH) SpeakerSink.BUDS else SpeakerSink.PHONE
+    }
+
+    private fun takeReadyRepeat(): EnglishRepeatJob? {
+        val busy = queue.snapshot().map { it.utteranceId }.toSet()
+        val id = englishRepeats.keys.firstOrNull { it !in busy } ?: return null
+        return englishRepeats.remove(id)
+    }
+
+    private suspend fun speakEnglishRepeat(text: String, sink: SpeakerSink) {
+        if (text.isBlank() || bargeIn) return
+        _state.update { it.copy(status = "Repeating in English", phase = SessionPhase.SPEAKING) }
+        for (clause in ClauseSplitter.split(text)) {
+            if (bargeIn) return
+            speakStandaloneChunk(clause, "en", sink)
+            if (bargeIn) return
+        }
+        if (_state.value.running && !bargeIn) {
+            _state.update { it.copy(phase = SessionPhase.LISTENING, status = "Listening — just talk") }
+        }
+    }
+
+    private suspend fun speakStandaloneChunk(text: String, languageTag: String, sink: SpeakerSink) {
+        speech.setTtsPlaying(true)
+        ttsStartedAtMs = System.currentTimeMillis()
+        router.prepareSpeaker(sink)
+        if (_state.value.running) speech.ensureCapture()
+        speakOutput(text, languageTag, sink)
+        rememberSpoken(text)
+        speech.setTtsPlaying(false)
+        if (_state.value.running) {
+            router.restoreListeningRoute(_state.value.effectiveMode != AudioMode.PHONE)
+            speech.ensureCapture()
+        }
+    }
+
     private suspend fun speakOutput(text: String, languageTag: String, sink: SpeakerSink): SpeakResult {
         if (!MikaLanguages.supports(languageTag)) {
             return SpeakResult(spoken = false, engine = "mika", message = MikaLanguages.UNAVAILABLE)
@@ -625,7 +747,7 @@ class TranslatorSession(
             false
         }
         val message = if (ready) {
-            MikaLanguages.note(ready = true)
+            MikaLanguages.note(ready = true, prefs.loadVoice())
         } else {
             mika.lastError ?: "Mika's voice could not start."
         }

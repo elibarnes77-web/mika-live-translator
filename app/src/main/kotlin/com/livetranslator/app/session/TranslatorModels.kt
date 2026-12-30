@@ -20,6 +20,9 @@ data class ConversationLine(
     val turn: ConversationTurn,
     val original: String,
     val translation: String,
+    val sourceCode: String = "",
+    val targetCode: String = "",
+    val englishRepeat: String = "",
 )
 
 data class TranslatorUiState(
@@ -46,4 +49,5 @@ data class TranslatorUiState(
     val theirOverride: AppLanguage? = null,
     val mikaReady: Boolean = false,
     val voiceNote: String = "Mika's voice is starting.",
+    val repeatEnglish: Boolean = false,
 )

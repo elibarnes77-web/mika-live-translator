@@ -22,7 +22,8 @@ class MikaLanguagesTest {
         assertEquals("ln", MikaLanguages.kitCode("ln-CD"))
         assertEquals("kg", MikaLanguages.kitCode("kg"))
         assertEquals("lua", MikaLanguages.kitCode("lua"))
-        assertNull(MikaLanguages.kitCode("nl-NL"))
+        assertEquals("nl", MikaLanguages.kitCode("nl-NL"))
+        assertEquals("no", MikaLanguages.kitCode("nb-NO"))
         assertNull(MikaLanguages.kitCode("gl-ES"))
     }
 

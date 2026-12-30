@@ -12,5 +12,10 @@ class OfflineCatalogTest {
         assertTrue(OfflineCatalog.noteFor("yue").contains("Cantonese"))
         assertTrue(OfflineCatalog.noteFor("kg").contains("Kikongo"))
         assertTrue(OfflineCatalog.noteFor("lua").contains("Tshiluba"))
+        assertTrue("nl" in codes)
+        assertTrue(OfflineCatalog.languages.take(17).map { it.language.code } == listOf("en", "es", "fr", "de", "it", "pt", "zh", "yue", "ja", "ko", "ar", "hi", "ru", "sw", "ln", "kg", "lua"))
+        assertTrue(OfflineCatalog.noteFor("en").startsWith("Full"))
+        assertTrue(OfflineCatalog.noteFor("nl").startsWith("Accented voice"))
+        assertTrue(Languages.matches(Languages.byCode("nl"), "neder"))
     }
 }
