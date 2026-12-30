@@ -16,15 +16,16 @@ Version 1.2 keeps the 1.1 speech routing fixes and adds live interruption handli
 - When Buds are connected, **Both** is the default: you speak into the Buds, the other person hears the translation on the phone speaker, then they speak toward the phone and you hear the translation in your Buds.
 - A small mode chip can switch between Auto, Both, Buds, and Phone.
 - My language, Auto or the locked Their language, the last detected partner language, and mode are remembered the next time you open the app.
-- **Mika** is built into the app and is the only voice. She speaks with the Jasmine style from Pocket Dungeons: speed 0.66, pauses, and the same lengthening. English uses the packaged pronunciation library. Other languages are pronounced with espeak-ng and spoken in Mika's voice. Kokoro v1.0 was trained on English, Spanish, French, Japanese, Mandarin, Hindi, Italian, and Portuguese. Russian, German, Arabic, Korean, Swahili, and Cantonese use best-effort pronunciation in the same voice. If Mika cannot synthesize a phrase, the phone voice speaks it.
+- **Mika** is built into the app and is the only voice. She uses the Jasmine Style kit: speed 0.66, no pitch shift, and the kit pauses. Supported speech codes are English, Spanish, French, Japanese, Mandarin, Cantonese, Russian, Portuguese, Italian, German, Hindi, Korean, Arabic, Swahili, and Lingala. zh-HK and zh-MO are spoken as Cantonese. If Mika cannot speak a language, the translation stays on screen with the note "voice unavailable for this language". The phone voice is not used.
 - After the first language-pack download, translation can run offline.
 - **Offline languages** downloads translation packs on Wi-Fi and shows Translate, Hear, and Speak for each language. Lingala uses an optional pack of about 1.7 GB. Tshiluba and Kikongo are listed as not yet available.
 
 ## What Mika can say
 
-- English, Spanish, French, Japanese, Mandarin, Hindi, Italian, and Portuguese are the languages Kokoro was trained to speak. Japanese kanji are converted to hiragana first. Mandarin tones are kept as Kokoro tone marks.
-- Russian, German, Arabic, Korean, Swahili, Cantonese, and the other listed languages are spoken in Mika's voice with best-effort pronunciation. They are understandable to different degrees, and they do not sound native.
-- Lingala and Galician have no pronunciation voice in the packaged data. Those phrases use the Lingala pack when it is installed, otherwise the phone voice.
+- The Jasmine kit speaks English, Spanish, French, Japanese, Mandarin, Cantonese, Russian, Portuguese, Italian, German, Hindi, Korean, Arabic, Swahili, Lingala, Kikongo, and Tshiluba in the same voice.
+- Cantonese, Lingala, Kikongo, and Tshiluba are experimental. The translated text stays on screen.
+- Lingala can be chosen as an output language when the optional Lingala translation pack is installed. ML Kit has no Lingala, Kikongo, or Tshiluba model. Kikongo and Tshiluba have no offline translation in this app, so they are not output choices.
+- Other listed languages can still be translated and shown as text. Mika does not speak them.
 
 ## How language detection works
 

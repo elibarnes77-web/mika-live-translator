@@ -1,74 +1,107 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.lumavoice.soft;
 
-import java.io.File;
-import java.io.IOException;
+import android.content.Context;
+import android.content.res.AssetManager;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
-/**
- * Speech adapter for the bundled Mika voice.
- * Call generate off the UI thread. PCM is signed 16-bit little-endian, one channel at 24,000 Hz.
- */
+/** One local Jasmine instance. Use a dedicated background thread. */
 public final class LocalSynth implements AutoCloseable {
-    public interface Sink {
-        boolean active();
-        boolean write(byte[] pcm);
-    }
-    public static final int SAMPLE_RATE = 24000;
-    private final File voiceDir;
+    public static final int SAMPLE_RATE=24000;
+    private static final String MODEL="kokoro-v1.0.int8.onnx";
+    private static final String MODEL_SHA="6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb";
+    private final Context app;
+    private final File existingModel;
     private volatile boolean closed;
     private Speech engine;
+    public interface Sink extends Speech.Sink {}
 
-    public LocalSynth(File voiceDir) {
-        this.voiceDir = voiceDir;
+    public LocalSynth(Context context){this(context,null);}
+    /** Pass the path of an already extracted original model to avoid a second copy. */
+    public LocalSynth(Context context,File model){
+        Context application=context.getApplicationContext();
+        app=application==null?context:application;
+        existingModel=model;
     }
 
-    public static void loadNative() {
-        Speech.loadNative();
+    private static String digest(InputStream stream,OutputStream dest)throws Exception{
+        MessageDigest sha=MessageDigest.getInstance("SHA-256");
+        byte[] buf=new byte[65536];
+        for(int n;(n=stream.read(buf))!=-1;){
+            if(dest!=null)dest.write(buf,0,n);
+            sha.update(buf,0,n);
+        }
+        StringBuilder result=new StringBuilder();
+        for(byte b:sha.digest())result.append(Integer.toHexString((b&255)+256).substring(1));
+        return result.toString();
     }
-
-    private File prepare() throws IOException {
-        if (!voiceDir.isDirectory()) throw new IOException("Mika's voice files are missing.");
-        return voiceDir;
-    }
-
-    /** Marks the next generated chunk as the first of a new reading (short first chunk). */
-    public void beginReading() { Speech.resetFirstChunk(); }
-
-    /** Loads pronunciation data and the model without speaking, so the first reading starts sooner. */
-    public void warmUp() throws Exception {
-        if (closed) return;
-        synchronized (Speech.class) {
-            if (!closed && engine == null) engine = new Speech(prepare());
+    private static boolean verified(File file,String sha)throws Exception{
+        if(!file.isFile())return false;
+        try(InputStream stream=new FileInputStream(file)){
+            return digest(stream,null).equals(sha);
         }
     }
-
-    public void generate(String text, String language, float speed, float pitch, Sink sink) throws Exception {
-        if (closed || text == null || text.trim().isEmpty() || !sink.active()) return;
-        if (!(speed > 0f) || !(pitch > 0f)) throw new IllegalArgumentException("Rate and pitch must be positive multipliers.");
-        synchronized (Speech.class) {
-            if (closed || !sink.active()) return;
-            if (engine == null) engine = new Speech(prepare());
-            final boolean[] delivered = {false}, continueReading = {true};
-            engine.speak(text, language, speed, pitch, new Speech.Sink() {
-                public boolean active() { return !closed && continueReading[0] && sink.active(); }
-                public boolean write(byte[] pcm) {
-                    if (!active()) return false;
-                    delivered[0] = true;
-                    continueReading[0] = sink.write(pcm);
-                    return continueReading[0];
-                }
-            });
-            if (!closed && delivered[0] && continueReading[0] && sink.active())
-                sink.write(new byte[Speech.pauseBytes(true, speed)]);
-        }
+    private static void install(AssetManager assets,File target,String name,String sha)throws Exception{
+        if(verified(target,sha))return;
+        File parent=target.getParentFile();
+        if(!parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory())
+            throw new IOException("Cannot prepare speech directory");
+        File tmp=File.createTempFile("mika-",".part",parent);
+        try{
+            try(InputStream in=assets.open(name,AssetManager.ACCESS_STREAMING);
+                OutputStream out=new FileOutputStream(tmp)){
+                if(!digest(in,out).equals(sha))throw new IOException("Incorrect speech asset: "+name);
+            }
+            if(!tmp.renameTo(target))throw new IOException("Cannot install "+name);
+        }finally{tmp.delete();}
     }
 
-    @Override public void close() {
-        closed = true;
-        synchronized (Speech.class) {
-            if (engine != null) {
-                try { engine.close(); } catch (Exception ignored) {}
-                engine = null;
+    /** Exposes the correct directory for callers using the JNI-only API. */
+    public static synchronized File prepareData(Context app)throws Exception{
+        AssetManager assets=app.getAssets();
+        File root=new File(app.getNoBackupFilesDir(),"mika-jasmine-multi-1");
+        try(BufferedReader files=new BufferedReader(new InputStreamReader(
+            assets.open("jasmine-assets.sha256",AssetManager.ACCESS_STREAMING),StandardCharsets.UTF_8))){
+            String line;
+            while((line=files.readLine())!=null){
+                if(!line.matches("[0-9a-f]{64}  [a-zA-Z0-9][a-zA-Z0-9./_-]*")||line.contains(".."))
+                    throw new IOException("Invalid Jasmine asset manifest");
+                String name=line.substring(66);
+                install(assets,new File(root,name),name,line.substring(0,64));
+            }
+        }
+        return root;
+    }
+    public synchronized void warmUp()throws Exception{
+        if(closed)throw new IllegalStateException("Closed");
+        if(engine!=null)return;
+        synchronized(LocalSynth.class){
+            File root=prepareData(app);
+            File model=existingModel;
+            if(model==null){
+                model=new File(root,MODEL);
+                install(app.getAssets(),model,MODEL,MODEL_SHA);
+            }else if(!verified(model,MODEL_SHA))throw new IOException("Expected original Kokoro v1.0 INT8 model");
+            engine=new Speech(root,model);
+        }
+    }
+    public synchronized void generate(String text,String langCode,final Sink sink)throws Exception{
+        if(closed||text==null||text.trim().isEmpty()||!sink.active())return;
+        LanguagePhones.language(langCode);
+        warmUp();
+        engine.speak(text,langCode,new Speech.Sink(){
+            public boolean active(){return !closed&&sink.active();}
+            public boolean write(byte[] pcm){return active()&&sink.write(pcm);}
+        });
+    }
+    @Override public void close(){
+        closed=true;
+        synchronized(this){
+            if(engine!=null){
+                try{engine.close();}catch(Exception ignored){}
+                engine=null;
             }
         }
     }

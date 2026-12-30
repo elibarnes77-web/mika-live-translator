@@ -29,7 +29,6 @@ import com.livetranslator.app.translate.LingalaTranslator
 import com.livetranslator.app.translate.OnDeviceTranslator
 import com.livetranslator.app.translate.TextReader
 import com.livetranslator.app.tts.LingalaTts
-import com.livetranslator.app.tts.MikaAssets
 import com.livetranslator.app.tts.MikaLanguages
 import com.livetranslator.app.tts.MikaSpeaker
 import com.livetranslator.app.tts.SpeakResult
@@ -232,7 +231,6 @@ class TranslatorSession(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         try {
-            player.prepare()
             val pair = _state.value.pair
             ensureConversationPacks(pair) { status ->
                 _state.update { it.copy(status = status) }
@@ -273,14 +271,12 @@ class TranslatorSession(
             router.release()
         }
         if (!result.spoken) {
-            val message = result.message
-                ?: if (!focused) "Could not get audio focus to play the translation."
-                else "Could not play the translation."
+            val message = result.message ?: MikaLanguages.UNAVAILABLE
             _state.update {
                 it.copy(
-                    needsVoiceInstall = result.needsVoiceInstall,
+                    needsVoiceInstall = false,
                     voiceMessage = message,
-                    error = message,
+                    error = if (message == MikaLanguages.UNAVAILABLE) null else message,
                     status = message,
                 )
             }
@@ -289,21 +285,19 @@ class TranslatorSession(
 
     suspend fun testVoice(): String {
         return try {
-            player.prepare()
-            val outgoing = _state.value.theirOverride ?: _state.value.pair.theirs
             val focused = router.prepareSpeaker(SpeakerSink.PHONE)
-            val result = speakOutput("Live Translator is ready.", outgoing.speechTag, SpeakerSink.PHONE)
+            val result = speakOutput("Live Translator is ready.", "en", SpeakerSink.PHONE)
             val message = when {
                 result.spoken -> result.message ?: "Voice is working."
                 !focused -> result.message ?: "Could not get audio focus to play the test voice."
-                else -> result.message ?: "Could not play the test voice."
+                else -> result.message ?: MikaLanguages.UNAVAILABLE
             }
             _state.update {
                 it.copy(
-                    needsVoiceInstall = result.needsVoiceInstall,
+                    needsVoiceInstall = false,
                     voiceMessage = message,
                     status = if (result.spoken) "Test voice played" else message,
-                    error = if (result.spoken) null else message,
+                    error = if (result.spoken || message == MikaLanguages.UNAVAILABLE) null else message,
                 )
             }
             message
@@ -325,7 +319,6 @@ class TranslatorSession(
 
     private suspend fun runLoop() {
         try {
-            player.prepare()
             val pair = _state.value.pair
             ensureConversationPacks(pair) { status ->
                 _state.update { it.copy(status = status, phase = SessionPhase.PREPARING) }
@@ -576,15 +569,13 @@ class TranslatorSession(
         router.restoreListeningRoute(_state.value.effectiveMode != AudioMode.PHONE)
         speech.ensureCapture()
         if (!result.spoken) {
-            val message = result.message
-                ?: if (!focused) "Could not get audio focus to play the translation."
-                else "Could not play the translation."
+            val message = result.message ?: MikaLanguages.UNAVAILABLE
             Log.e(TAG, "Speak failed: $message focus=$focused")
             _state.update {
                 it.copy(
-                    needsVoiceInstall = result.needsVoiceInstall,
+                    needsVoiceInstall = false,
                     voiceMessage = message,
-                    error = message,
+                    error = null,
                     status = message,
                 )
             }
@@ -630,38 +621,23 @@ class TranslatorSession(
     }
 
     private suspend fun speakOutput(text: String, languageTag: String, sink: SpeakerSink): SpeakResult {
-        if (mika.ready) {
-            val spoken = mika.speak(
-                text = text,
-                languageTag = languageTag,
-                attributes = router.speechAttributes(sink),
-                voiceCallVolume = router.usesVoiceCallVolume(sink),
-            )
-            if (spoken.spoken) return spoken
-            Log.w(TAG, "Mika voice failed: ${spoken.message}")
+        if (!MikaLanguages.supports(languageTag)) {
+            return SpeakResult(spoken = false, engine = "mika", message = MikaLanguages.UNAVAILABLE)
         }
-        if (Languages.normalize(languageTag) == "ln" && lingalaTts.ready()) {
-            return try {
-                withContext(Dispatchers.IO) {
-                    lingalaTts.speak(text, router.speechAttributes(sink))
-                }
-                SpeakResult(spoken = true, engine = "lingala-pack")
-            } catch (error: Exception) {
-                Log.w(TAG, "Lingala pack failed, using the phone voice: ${error.message}")
-            }
-        }
-        return player.speak(
+        val spoken = mika.speak(
             text = text,
-            locale = Locale.forLanguageTag(languageTag),
+            languageTag = languageTag,
             attributes = router.speechAttributes(sink),
             voiceCallVolume = router.usesVoiceCallVolume(sink),
         )
+        if (spoken.spoken) return spoken
+        Log.w(TAG, "Mika voice failed: ${spoken.message}")
+        return spoken.copy(message = spoken.message ?: MikaLanguages.UNAVAILABLE)
     }
 
     private fun prepareMika() {
         val ready = try {
-            val voiceDir = MikaAssets.install(appContext)
-            mika.prepare(voiceDir)
+            mika.prepare()
         } catch (error: Exception) {
             Log.e(TAG, "Mika voice files could not be prepared", error)
             false
@@ -669,7 +645,7 @@ class TranslatorSession(
         val message = if (ready) {
             MikaLanguages.note(ready = true)
         } else {
-            mika.lastError ?: "Mika's voice could not start. Using the phone voice."
+            mika.lastError ?: "Mika's voice could not start."
         }
         _state.update {
             it.copy(

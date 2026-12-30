@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -54,7 +56,9 @@ android {
   }
 
   androidResources {
-    noCompress += "onnx"
+    // Keep the model uncompressed, and keep the kit's .gz dictionary names.
+    // AAPT otherwise unpacks .gz assets and drops the extension the installer opens.
+    noCompress += listOf("onnx", "gz")
   }
 
   packaging {
@@ -77,6 +81,34 @@ android {
     unitTests.isReturnDefaultValues = true
   }
 }
+
+// AGP unpacks every .gz asset and drops the extension. The Jasmine installer
+// opens jp/lex.gz and han/{zh,yue}.dat.gz and checks those exact bytes.
+fun registerKitGzipRestore(variant: String) {
+  val mergeName = "merge${variant}Assets"
+  val assetRoot = layout.projectDirectory.dir("src/main/assets").asFile
+  val mergedDir = layout.buildDirectory.dir("intermediates/assets/${variant.lowercase()}/$mergeName")
+  val dictionaries = listOf("jp/lex.gz", "han/zh.dat.gz", "han/yue.dat.gz")
+  // Restore the .gz names before compression records the merged asset paths.
+  tasks.configureEach {
+    if (name == mergeName) {
+      doLast {
+        val root = mergedDir.get().asFile
+        for (relative in dictionaries) {
+          val source = File(assetRoot, relative)
+          if (!source.isFile) error("Missing Jasmine dictionary $relative")
+          val target = File(root, relative)
+          target.parentFile?.mkdirs()
+          source.copyTo(target, overwrite = true)
+          File(root, relative.removeSuffix(".gz")).delete()
+        }
+      }
+    }
+  }
+}
+
+registerKitGzipRestore("Debug")
+registerKitGzipRestore("Release")
 
 kotlin {
   jvmToolchain(17)

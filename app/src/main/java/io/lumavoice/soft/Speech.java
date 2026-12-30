@@ -9,28 +9,25 @@ import java.util.*;
 import java.util.regex.*;
 
 /** One owner thread runs the engine. Generated PCM is streamed one clause at a time. */
-final class Speech implements AutoCloseable {
-    static final int RATE = 24000, LIMIT = 155;
-    private static final String VOCAB = "_;:,.!?__—…\"()“” ̃ʣʥʦʨᵝꭧAI_____O_Q_ST__W_Yᵊabcdef_hijklmnopqrstuvwxyzɑɐɒæ__βɔɕç_ɖðʤə_ɚɛɜ__ɟ_ɡ______ɥ_ɨɪʝ______ɯɰŋɳɲɴø_ɸθœ__ɹ_ɾɻ_ʁɽʂʃʈʧ_ʊʋ_ʌɣɤ_χʎ___ʒʔ_______ˈˌː___ʰ_ʲ____↓_→↗↘___ᵻ";
+public final class Speech implements AutoCloseable {
+    public static final int RATE = 24000;
+    private static final int LIMIT = 155;
+    static final String VOCAB = "_;:,.!?__—…\"()“” ̃ʣʥʦʨᵝꭧAI_____O_Q_ST__W_Yᵊabcdef_hijklmnopqrstuvwxyzɑɐɒæ__βɔɕç_ɖðʤə_ɚɛɜ__ɟ_ɡ______ɥ_ɨɪʝ______ɯɰŋɳɲɴø_ɸθœ__ɹ_ɾɻ_ʁɽʂʃʈʧ_ʊʋ_ʌɣɤ_χʎ___ʒʔ_______ˈˌː___ʰ_ʲ____↓_→↗↘___ᵻ";
     private static final Pattern BREAKS = Pattern.compile("([!?…]+|(?<![0-9])\\.+|\\.+(?![0-9.])|\\n+)(?=\\s|$|[^\\d])");
     private static final Pattern PUNCT = Pattern.compile("(?<!\\d)[,;:.!?…—]+|[,;:.!?…—]+(?!\\d)");
     private static final Pattern CLEAN = Pattern.compile("[^\\p{L}\\p{M}\\p{N}\\s;:,.!?…—'\"()$€£%/&@+\\-=#]");
     private final OrtEnvironment env;
     private final OrtSession session;
     private final FloatBuffer jasmineStyles;
-    private static native boolean init(String path);
-    private static native String convert(String phrase);
-    static native boolean setVoice(String name);
-    static native String phonemeTokens(String phrase, int mode);
-    private static boolean nativeLoaded;
-    /** Load the packaged phonemizer. JNI requires this class name. */
-    static synchronized void loadNative() {
-        if (nativeLoaded) return;
-        System.loadLibrary("luma");
-        System.loadLibrary("mikaphoneme");
-        nativeLoaded = true;
+
+    public static native boolean init(String path);
+    public static native String convert(String phrase);
+    public static native String convertLang(String phrase,String langCode) throws IOException;
+    public static String convert(String phrase,String langCode) throws IOException {
+        return convertLang(phrase,langCode);
     }
-    interface Sink {
+    static { System.loadLibrary("luma"); }
+    public interface Sink {
         boolean active();
         boolean write(byte[] samples);
     }
@@ -39,20 +36,21 @@ final class Speech implements AutoCloseable {
         if(voice.length!=510*256*4)throw new IOException("Unexpected style table.");
         return ByteBuffer.wrap(voice).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
     }
-    Speech(File dir) throws Exception {
-        if (!init(dir.getAbsolutePath())) throw new IOException("Pronunciation data could not be loaded.");
-        JapaneseReadings.load(new File(dir,"kanji_readings.tsv"));
-        MandarinPhonemes.load(new File(dir,"mandarin_phonemes.tsv"));
+    public Speech(File dir) throws Exception {
+        this(dir,new File(dir,"kokoro-v1.0.int8.onnx"));
+    }
+    public Speech(File dir, File model) throws Exception {
+        if(!model.isFile() || model.length()!=92361271L)throw new IOException("Expected Kokoro v1.0 int8 model");
+        if (!init(dir.getAbsolutePath())) throw new IOException("English pronunciation data could not be loaded.");
         jasmineStyles=table(dir,"jasmine.bin");
         env=OrtEnvironment.getEnvironment();
         try(OrtSession.SessionOptions opts = new OrtSession.SessionOptions()){
-            // v1.1.4: 2 threads measured fastest on the S23 (4 threads was slower). Same output bytes.
-            opts.setIntraOpNumThreads(Math.max(1,Math.min(2,Runtime.getRuntime().availableProcessors())));
+            opts.setIntraOpNumThreads(Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors())));
             opts.setInterOpNumThreads(1);
             opts.setMemoryPatternOptimization(false);
             opts.setCPUArenaAllocator(true);
             opts.addConfigEntry("session.intra_op.allow_spinning","0");
-            session=env.createSession(new File(dir,"kokoro-v1.0.int8.onnx").getAbsolutePath(),opts);
+            session=env.createSession(model.getAbsolutePath(),opts);
         }
     }
     static String normalize(String input) {
@@ -65,45 +63,27 @@ final class Speech implements AutoCloseable {
                 .replaceAll("(?i)\\b(Mr|Mrs|Ms|Dr|Prof|St)\\.(?=\\s+\\p{Lu})","$1"))
                 .replaceAll(" ").replaceAll("[\\t\\r ]+"," ").trim();
     }
-    private void appendPhrase(StringBuilder out,String raw,String language) throws IOException {
+    private static void appendPhrase(StringBuilder out,String raw) throws IOException {
         String s=raw.trim();
         if (s.isEmpty()) return;
         if (raw.startsWith(" ") && out.length()>0) out.append(' ');
-        String ipa=PhonemeNormalizer.normalize(phonemize(s, language));
+        String ipa=convert(s);
         if (ipa==null) throw new IOException("Unable to read the text.");
-        out.append(ipa);
+        for(int i=0;i<ipa.length();i++) {
+            char ch=ipa.charAt(i);
+            if (VOCAB.indexOf(ch)>0) out.append(ch);
+        }
     }
-    String phonemes(String s, String language) throws IOException {
+    static String phonemes(String s) throws IOException {
         StringBuilder out=new StringBuilder();
         Matcher m=PUNCT.matcher(s);
         int pos=0;
         while(m.find()){
-            appendPhrase(out,s.substring(pos,m.start()), language);
+            appendPhrase(out,s.substring(pos,m.start()));
             out.append(m.group()); pos=m.end();
         }
-        appendPhrase(out,s.substring(pos), language);
+        appendPhrase(out,s.substring(pos));
         return out.toString().replaceAll(" +"," ").trim();
-    }
-    private String phonemize(String text, String language) throws IOException {
-        String code=VoiceLanguages.normalize(language);
-        String voice=VoiceLanguages.espeakVoice(code);
-        if (voice==null) throw new IOException("No pronunciation voice for "+code+".");
-        if (!setVoice(voice)) throw new IOException("Could not switch pronunciation to "+voice+".");
-        if ("en".equals(code)) {
-            String ipa=convert(text);
-            if (ipa==null) throw new IOException("Unable to read the text.");
-            return ipa;
-        }
-        if ("ja".equals(code)) text=JapaneseReadings.toHiragana(text);
-        if ("zh".equals(code)) {
-            String tokens=phonemeTokens(text, 0);
-            if (tokens==null) throw new IOException("Unable to read the text.");
-            return MandarinPhonemes.fromMnemonics(tokens);
-        }
-        String ipa=convert(text);
-        if (ipa==null) throw new IOException("Unable to read the text.");
-        if ("yue".equals(code)) return ipa.replaceAll("[0-9]", "");
-        return ipa;
     }
     private float[] generate(String ipa,float speed,FloatBuffer styles) throws Exception {
         int n=ipa.length();
@@ -193,43 +173,19 @@ final class Speech implements AutoCloseable {
         }
         return buf;
     }
-    // v1.1.4: the first chunk of a reading is kept short so sound starts sooner.
-    // Later chunks keep the normal size. Cuts at a clause mark when there is one.
-    static final int FIRST_LIMIT = 45;
-    private static boolean firstChunkPending = true;
-    static void resetFirstChunk(){ firstChunkPending = true; }
-    private static void splitFirstChunk(List<String> render){
-        if(!firstChunkPending || render.isEmpty()) return;
-        firstChunkPending = false;
-        String first = render.get(0);
-        if(first.length() <= FIRST_LIMIT + 10) return;
-        int cut = -1;
-        for(int i=Math.min(first.length()-1, FIRST_LIMIT + 15); i>=FIRST_LIMIT/2; i--){
-            char c = first.charAt(i);
-            if(c==',' || c==';' || c==':' || c=='—'){ cut = i+1; break; }
-        }
-        if(cut < 0){
-            int i = first.lastIndexOf(' ', FIRST_LIMIT);
-            if(i >= FIRST_LIMIT/2) cut = i;
-        }
-        if(cut <= 0 || cut >= first.length()) return;
-        String a = first.substring(0,cut).trim(), b = first.substring(cut).trim();
-        if(a.isEmpty() || b.isEmpty()) return;
-        render.set(0,a);
-        render.add(1,b);
-    }
     private static void split(List<String> parts,String s,int limit) {
         while(s.length()>limit){
             int i=s.lastIndexOf(' ',limit);
             if(i<limit/3) i=limit;
+            if(Character.isHighSurrogate(s.charAt(i-1)))i--;
             parts.add(s.substring(0,i).trim());
             s=s.substring(i).trim();
         }
         if(!s.isEmpty()) parts.add(s);
     }
     // Split at sentence boundaries first. Long clauses are cut at spaces before the model limit.
-    static List<String> sentences(String text) {
-        String s=normalize(text);
+    static List<String> sentences(String text,boolean english) {
+        String s=english?normalize(text):LanguagePhones.clean(text);
         ArrayList<String> result=new ArrayList<>();
         Matcher m=BREAKS.matcher(s);
         int p=0;
@@ -241,48 +197,48 @@ final class Speech implements AutoCloseable {
         if(p<s.length()) result.add(s.substring(p).trim());
         return result;
     }
-    static int pauseMs(boolean jasmine){return jasmine?800:470;}
-    static int pauseBytes(boolean jasmine,float rate){return 2*(int)(pauseMs(jasmine)*24/Math.max(.85f,Math.min(rate,1.4f)));}
-    void speak(String text,float rate,float pitch,Sink sink)throws Exception{
-        speak(text,"en",rate,pitch,sink);
-    }
-    void speak(String text,String language,float rate,float pitch,Sink sink)throws Exception{
-        boolean jasmine=true;
-        double multiplier=Math.max(.76,Math.min(1.28,pitch));
-        float speed=(float)Math.max(.49,Math.min(1.55,(jasmine?.66:.83)*rate/multiplier));
-        double ratio=(jasmine?1.0:.985)*multiplier;
+    /** Jasmine only. 0.66 tempo, neutral pitch, 800 ms between sentences and
+     * at the end. Deliver on a worker thread to a 24 kHz mono PCM16 sink. */
+    public synchronized void speak(String text,String langCode,Sink sink)throws Exception{
+        if(text==null || text.trim().isEmpty() || !sink.active())return;
+        String code=LanguagePhones.language(langCode);
+        boolean english="en".equals(code);
+        boolean compact=code.equals("ja")||code.equals("zh")||code.equals("yue");
         boolean spoken=false;
         int gap=0;
-        for(String sentence : sentences(text)){
+        for(String sentence:sentences(text,english)){
             List<String> blocks=new ArrayList<>();
-            split(blocks,sentence,210);
+            split(blocks,sentence,compact?56:210);
             for(String block:blocks){
-                if(!sink.active()) return;
+                if(!sink.active())return;
+                String phones=english?phonemes(block):convertLang(block,code);
+                if(phones==null)throw new IOException("Speech.init failed or no pronunciation");
                 List<String> render=new ArrayList<>();
-                String phones=phonemes(block, language);
                 split(render,phones,LIMIT);
-                splitFirstChunk(render);
-                String plain=block.replace("Ee lye","Eli").replace("Realm Forge","RealmForge");
+                String plain=english?block.replace("Ee lye","Eli").replace("Realm Forge","RealmForge"):block;
                 int words=plain.trim().split("\\s+").length;
-                double seconds=(words/1.6-.8)/Math.max(.75f,Math.min(rate,1.5f));
-                for (String ipa:render){
-                    if(!sink.active()) return;
-                    if(!ipa.matches(".*[\\p{L}].*")) continue;
-                    if(gap>0 && spoken && !sink.write(new byte[2*(int)(gap*24/Math.max(.85f,Math.min(rate,1.4f)))])) return;
-                    gap=0;
-                    int desired=jasmine?(int)Math.round(seconds*RATE*ipa.length()/Math.max(1,phones.length())):0;
-                    byte[] audio=samples(generate(ipa,speed,jasmineStyles),ratio,desired);
-                    if(!sink.active()) return;
-                    if(audio.length>0) {
+                // There are no reliable whitespace word counts for Chinese or Japanese.
+                double seconds=compact?0:Math.max(0,words/1.6-.8);
+                for(String ipa:render){
+                    if(!sink.active())return;
+                    if(!ipa.matches(".*[\\p{L}].*"))continue;
+                    for(int i=0;i<ipa.length();i++)
+                        if(VOCAB.indexOf(ipa.charAt(i))<=0)throw new IOException("Unmapped phoneme");
+                    if(gap>0 && spoken && !sink.write(new byte[gap*48]))return;
+                    int desired=(int)Math.round(seconds*RATE*ipa.length()/Math.max(1,phones.length()));
+                    byte[] pcm=samples(generate(ipa,.66f,jasmineStyles),1.0,desired);
+                    if(!sink.active())return;
+                    if(pcm.length>0){
                         spoken=true;
-                        if(!sink.write(audio)) return;
+                        if(!sink.write(pcm))return;
                         gap=60;
                     }
                 }
             }
-            gap=pauseMs(jasmine);
+            gap=800;
         }
-        if(!spoken && sink.active()) sink.write(new byte[2400]);
+        if(!spoken && sink.active())throw new IOException("No pronounceable text");
+        if(spoken && sink.active())sink.write(new byte[800*48]);
     }
-    public void close()throws OrtException {session.close();}
+    @Override public synchronized void close()throws OrtException {session.close();}
 }

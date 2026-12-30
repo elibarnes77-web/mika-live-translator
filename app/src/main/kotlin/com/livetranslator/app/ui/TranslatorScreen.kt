@@ -76,6 +76,7 @@ import com.livetranslator.app.domain.Languages
 import com.livetranslator.app.session.ConversationLine
 import com.livetranslator.app.session.SessionPhase
 import com.livetranslator.app.session.TranslatorUiState
+import com.livetranslator.app.tts.MikaLanguages
 import com.livetranslator.app.ui.theme.LiveTranslatorTheme
 import kotlin.math.PI
 import kotlin.math.sin
@@ -186,7 +187,17 @@ fun TranslatorScreen(
                 onReplay = onReplay,
                 modifier = Modifier.weight(1f),
             )
-            if (state.error != null || state.needsVoiceInstall) {
+            if (state.voiceMessage == MikaLanguages.UNAVAILABLE) {
+                Text(
+                    text = MikaLanguages.UNAVAILABLE,
+                    color = Color(0xFF9AA6C2),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    textAlign = TextAlign.Center,
+                )
+            } else if (state.error != null || state.needsVoiceInstall) {
                 Text(
                     text = state.error ?: state.voiceMessage ?: "A speech voice is missing.",
                     color = Color(0xFFFFB4AB),
@@ -697,8 +708,37 @@ private fun TheirOverridePreview() {
             state = TranslatorUiState(
                 theirOverride = Languages.byCode("fr"),
                 mikaReady = true,
-                voiceNote = "Mika speaks every language. The phone voice is used only if her voice cannot start.",
+                voiceNote = "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
                 detectedLanguageLabel = "Auto · Español",
+            ),
+            onStartStop = {},
+            onPickMine = {},
+            onPickTheir = {},
+            onCycleMode = {},
+            onTestVoice = {},
+            onFixVoice = {},
+            onTranslateText = {},
+            onCamera = {},
+            onReplay = {},
+            onOffline = {},
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF070B16, widthDp = 412, heightDp = 915)
+@Composable
+private fun VoiceUnavailablePreview() {
+    LiveTranslatorTheme {
+        TranslatorScreen(
+            state = TranslatorUiState(
+                mikaReady = true,
+                voiceNote = "Mika is the only voice. Cantonese, Lingala, Kikongo, and Tshiluba are experimental, so the text stays on screen.",
+                voiceMessage = "voice unavailable for this language",
+                detectedLanguageLabel = "Auto · 廣東話",
+                lines = listOf(
+                    ConversationLine(1, ConversationTurn.YOU, "Where is the ferry?", "渡輪喺邊度？"),
+                    ConversationLine(2, ConversationTurn.THEM, "喺前面。", "It is ahead."),
+                ),
             ),
             onStartStop = {},
             onPickMine = {},

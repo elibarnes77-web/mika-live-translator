@@ -9,11 +9,11 @@ import android.os.Build
 import io.lumavoice.soft.LocalSynth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 class MikaSpeaker(context: Context) {
-    private val audioManager = context.applicationContext.getSystemService(AudioManager::class.java)
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(AudioManager::class.java)
     private val generation = AtomicLong(0)
     private val lock = Any()
     private var synth: LocalSynth? = null
@@ -25,11 +25,10 @@ class MikaSpeaker(context: Context) {
     var lastError: String? = null
         private set
 
-    fun prepare(voiceDir: File): Boolean {
+    fun prepare(): Boolean {
         return try {
-            LocalSynth.loadNative()
             synchronized(lock) {
-                if (synth == null) synth = LocalSynth(voiceDir)
+                if (synth == null) synth = LocalSynth(appContext)
             }
             synth?.warmUp()
             ready = true
@@ -49,7 +48,11 @@ class MikaSpeaker(context: Context) {
         voiceCallVolume: Boolean,
     ): SpeakResult = withContext(Dispatchers.IO) {
         if (text.isBlank()) return@withContext SpeakResult(false, "mika", "Nothing to speak.")
-        if (!ready) return@withContext SpeakResult(false, "mika", lastError ?: "Mika's voice is not ready.")
+        val kitCode = MikaLanguages.kitCode(languageTag)
+            ?: return@withContext SpeakResult(false, "mika", MikaLanguages.UNAVAILABLE)
+        if (!ready && !prepare()) {
+            return@withContext SpeakResult(false, "mika", lastError ?: MikaLanguages.UNAVAILABLE)
+        }
         val volumeMessage = ensureAudibleVolume(voiceCallVolume)
         if (volumeMessage != null) return@withContext SpeakResult(false, "mika", volumeMessage)
         val token = generation.incrementAndGet()
@@ -64,9 +67,8 @@ class MikaSpeaker(context: Context) {
                 opened.play()
             }
             isPlaying = true
-            engine.beginReading()
             var writtenBytes = 0
-            engine.generate(text, languageTag, 1f, 1f, object : LocalSynth.Sink {
+            engine.generate(text, kitCode, object : LocalSynth.Sink {
                 override fun active(): Boolean = token == generation.get()
                 override fun write(pcm: ByteArray): Boolean {
                     if (!active()) return false
@@ -90,7 +92,7 @@ class MikaSpeaker(context: Context) {
             SpeakResult(token == generation.get() || !isPlaying, "mika")
         } catch (error: Throwable) {
             if (token != generation.get()) SpeakResult(true, "mika")
-            else SpeakResult(false, "mika", error.message ?: "Mika's voice could not play.")
+            else SpeakResult(false, "mika", MikaLanguages.UNAVAILABLE)
         } finally {
             isPlaying = false
             synchronized(lock) {

@@ -5,10 +5,11 @@
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
 
-# ONNX Runtime is loaded only after the optional Lingala pack is downloaded.
+# ONNX Runtime is the single speech and Lingala runtime.
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
 
-# Mika's voice is packaged in the APK. JNI looks up this exact class name.
+# These names are referenced by JNI. Merge with the app's release rules.
 -keep class io.lumavoice.soft.Speech { *; }
+-keep class io.lumavoice.soft.LanguagePhones { *; }
 -keep class io.lumavoice.soft.** { *; }
