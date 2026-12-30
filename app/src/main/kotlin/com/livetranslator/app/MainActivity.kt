@@ -106,6 +106,8 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onPickMine = viewModel::setMine,
+                        onPickTheir = viewModel::setTheirOverride,
+                        onPickVoice = viewModel::setVoiceChoice,
                         onCycleMode = viewModel::cycleMode,
                         onTestVoice = { scope.launch { viewModel.testVoice() } },
                         onFixVoice = {

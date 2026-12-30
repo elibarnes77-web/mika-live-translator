@@ -34,6 +34,38 @@ class ConversationLogicTest {
     }
 
     @Test
+    fun autoStillSendsMySpeechIntoTheLastDetectedLanguage() {
+        val decision = ConversationLogic.decide(english, french, "en", theirOverride = null)
+        assertEquals("fr", decision.target.code)
+        assertEquals(ConversationTurn.YOU, decision.turn)
+    }
+
+    @Test
+    fun pickedLanguageOverridesOnlyMyOutgoingSpeech() {
+        val decision = ConversationLogic.decide(english, spanish, "en", theirOverride = french)
+        assertEquals("fr", decision.target.code)
+        assertEquals("es", decision.partnerLanguage.code)
+        assertEquals(ConversationTurn.YOU, decision.turn)
+    }
+
+    @Test
+    fun incomingSpeechStillTranslatesIntoMyLanguageWhenOverridden() {
+        val decision = ConversationLogic.decide(english, spanish, "de", theirOverride = french)
+        assertEquals("de", decision.source.code)
+        assertEquals("en", decision.target.code)
+        assertEquals("de", decision.partnerLanguage.code)
+        assertEquals(ConversationTurn.THEM, decision.turn)
+    }
+
+    @Test
+    fun switchingBackToAutoUsesTheLastDetectedLanguage() {
+        val locked = ConversationLogic.decide(english, spanish, "en", theirOverride = french)
+        assertEquals("fr", locked.target.code)
+        val auto = ConversationLogic.decide(english, spanish, "en", theirOverride = null)
+        assertEquals("es", auto.target.code)
+    }
+
+    @Test
     fun picksAnySupportedLanguageWithHighestConfidence() {
         val detected = ConversationLogic.pickDetectedLanguage(
             listOf("de" to 0.9f, "es" to 0.2f),

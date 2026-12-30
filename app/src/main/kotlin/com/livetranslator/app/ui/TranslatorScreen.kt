@@ -19,8 +19,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +37,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -65,6 +73,7 @@ import com.livetranslator.app.domain.AppLanguage
 import com.livetranslator.app.domain.AudioMode
 import com.livetranslator.app.domain.ConversationTurn
 import com.livetranslator.app.domain.Languages
+import com.livetranslator.app.domain.VoiceChoice
 import com.livetranslator.app.session.ConversationLine
 import com.livetranslator.app.session.SessionPhase
 import com.livetranslator.app.session.TranslatorUiState
@@ -82,6 +91,8 @@ fun TranslatorScreen(
     state: TranslatorUiState,
     onStartStop: () -> Unit,
     onPickMine: (AppLanguage) -> Unit,
+    onPickTheir: (AppLanguage?) -> Unit,
+    onPickVoice: (VoiceChoice) -> Unit,
     onCycleMode: () -> Unit,
     onTestVoice: () -> Unit,
     onFixVoice: () -> Unit,
@@ -91,6 +102,8 @@ fun TranslatorScreen(
     onOffline: () -> Unit,
 ) {
     var pickingMine by remember { mutableStateOf(false) }
+    var pickingTheir by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     val haptics = LocalHapticFeedback.current
@@ -126,10 +139,29 @@ fun TranslatorScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))
                 .padding(horizontal = 20.dp)
-                .padding(top = 42.dp, bottom = 12.dp),
+                .padding(top = 8.dp, bottom = 8.dp),
         ) {
-            Header()
+            Header(
+                menuOpen = menuOpen,
+                onMenu = { menuOpen = true },
+                onDismissMenu = { menuOpen = false },
+                voiceChoice = state.voiceChoice,
+                voiceNote = state.voiceNote,
+                onTestVoice = {
+                    menuOpen = false
+                    onTestVoice()
+                },
+                onOffline = {
+                    menuOpen = false
+                    onOffline()
+                },
+                onPickVoice = {
+                    menuOpen = false
+                    onPickVoice(it)
+                },
+            )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = liveStatus(state),
@@ -142,9 +174,19 @@ fun TranslatorScreen(
             LanguageRow(
                 state = state,
                 onMine = { if (!state.running) pickingMine = true },
+                onTheir = { pickingTheir = true },
                 onCycleMode = onCycleMode,
             )
-            Spacer(Modifier.height(16.dp))
+            Text(
+                text = state.voiceNote,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                color = Color(0xFF9AA6C2),
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
             ConversationList(
                 lines = state.lines,
                 listState = listState,
@@ -175,24 +217,28 @@ fun TranslatorScreen(
                     .height(56.dp)
                     .padding(top = 8.dp),
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = onTestVoice) {
-                    Text("Test voice", color = Color(0xFF9AA6C2))
-                }
-                TextButton(onClick = onOffline) {
-                    Text("Offline languages", color = Cyan)
-                }
-            }
         }
     }
 
     if (pickingMine) {
         LanguagePickerDialog(
+            title = "My language",
             selected = state.pair.mine,
             onDismiss = { pickingMine = false },
             onPick = {
                 onPickMine(it)
                 pickingMine = false
+            },
+        )
+    }
+    if (pickingTheir) {
+        TheirLanguageDialog(
+            selected = state.theirOverride,
+            mine = state.pair.mine,
+            onDismiss = { pickingTheir = false },
+            onPick = {
+                onPickTheir(it)
+                pickingTheir = false
             },
         )
     }
@@ -223,25 +269,65 @@ fun TranslatorScreen(
 }
 
 @Composable
-private fun Header() {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Canvas(Modifier.size(34.dp)) {
-            drawCircle(Cyan, radius = size.minDimension * 0.28f, center = Offset(size.width * 0.38f, size.height * 0.42f))
-            drawCircle(Magenta, radius = size.minDimension * 0.28f, center = Offset(size.width * 0.62f, size.height * 0.42f))
-            drawCircle(Color(0xFFFFD166), radius = size.minDimension * 0.22f, center = Offset(size.width * 0.50f, size.height * 0.64f))
+private fun Header(
+    menuOpen: Boolean,
+    onMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    voiceChoice: VoiceChoice,
+    voiceNote: String,
+    onTestVoice: () -> Unit,
+    onOffline: () -> Unit,
+    onPickVoice: (VoiceChoice) -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Canvas(Modifier.size(34.dp)) {
+                drawCircle(Cyan, radius = size.minDimension * 0.28f, center = Offset(size.width * 0.38f, size.height * 0.42f))
+                drawCircle(Magenta, radius = size.minDimension * 0.28f, center = Offset(size.width * 0.62f, size.height * 0.42f))
+                drawCircle(Color(0xFFFFD166), radius = size.minDimension * 0.22f, center = Offset(size.width * 0.50f, size.height * 0.64f))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "LIVE TRANSLATOR",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                letterSpacing = 0.6.sp,
+            )
         }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = "LIVE TRANSLATOR",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
-            letterSpacing = 0.6.sp,
-        )
+        Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+            Text(
+                text = "Menu",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF1A2238))
+                    .clickable(onClick = onMenu)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .semantics { contentDescription = "Menu" },
+                color = Cyan,
+                fontSize = 13.sp,
+            )
+            DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
+                DropdownMenuItem(text = { Text("Test voice") }, onClick = onTestVoice)
+                DropdownMenuItem(text = { Text("Offline languages") }, onClick = onOffline)
+                VoiceChoice.entries.forEach { choice ->
+                    DropdownMenuItem(
+                        text = { Text(if (choice == voiceChoice) "Voice: ${choice.label} ✓" else "Voice: ${choice.label}") },
+                        onClick = { onPickVoice(choice) },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(voiceNote, fontSize = 12.sp) },
+                    onClick = onDismissMenu,
+                )
+            }
+        }
     }
 }
 
@@ -249,6 +335,7 @@ private fun Header() {
 private fun LanguageRow(
     state: TranslatorUiState,
     onMine: () -> Unit,
+    onTheir: () -> Unit,
     onCycleMode: () -> Unit,
 ) {
     Row(
@@ -262,8 +349,8 @@ private fun LanguageRow(
             modifier = Modifier.weight(1f),
         )
         LanguageChip(
-            text = autoPillText(state.detectedLanguageLabel),
-            onClick = null,
+            text = theirPillText(state),
+            onClick = onTheir,
             modifier = Modifier.weight(1f),
         )
         Text(
@@ -457,13 +544,14 @@ private fun VoiceWaveform(level: Float, active: Boolean, modifier: Modifier = Mo
 
 @Composable
 private fun LanguagePickerDialog(
+    title: String,
     selected: AppLanguage,
     onDismiss: () -> Unit,
     onPick: (AppLanguage) -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("My language") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Languages.all.forEach { language ->
@@ -484,6 +572,66 @@ private fun LanguagePickerDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+@Composable
+private fun TheirLanguageDialog(
+    selected: AppLanguage?,
+    mine: AppLanguage,
+    onDismiss: () -> Unit,
+    onPick: (AppLanguage?) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Their language") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val autoSelected = selected == null
+                Text(
+                    text = "Auto",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (autoSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                        .clickable { onPick(null) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Your speech uses the last detected language. Spanish until someone speaks.",
+                    color = Color(0xFF9AA6C2),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+                Languages.all.filter { it.code != mine.code }.forEach { language ->
+                    val selectedNow = language.code == selected?.code
+                    Text(
+                        text = "${languageFlag(language.code)}  ${language.nativeName}",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selectedNow) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                            .clickable { onPick(language) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        color = Color.White,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onPick(null) }) { Text("Use Auto") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+private fun theirPillText(state: TranslatorUiState): String {
+    val override = state.theirOverride
+    if (override != null) return "Their · ${languageFlag(override.code)} ${override.englishName}"
+    return autoPillText(state.detectedLanguageLabel)
 }
 
 private fun autoPillText(label: String): String {
@@ -512,6 +660,8 @@ private fun IdlePreview() {
             state = TranslatorUiState(),
             onStartStop = {},
             onPickMine = {},
+            onPickTheir = {},
+            onPickVoice = {},
             onCycleMode = {},
             onTestVoice = {},
             onFixVoice = {},
@@ -543,6 +693,35 @@ private fun ConversationPreview() {
             ),
             onStartStop = {},
             onPickMine = {},
+            onPickTheir = {},
+            onPickVoice = {},
+            onCycleMode = {},
+            onTestVoice = {},
+            onFixVoice = {},
+            onTranslateText = {},
+            onCamera = {},
+            onReplay = {},
+            onOffline = {},
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF070B16, widthDp = 412, heightDp = 915)
+@Composable
+private fun TheirOverridePreview() {
+    LiveTranslatorTheme {
+        TranslatorScreen(
+            state = TranslatorUiState(
+                theirOverride = Languages.byCode("fr"),
+                voiceChoice = VoiceChoice.MIKA,
+                mikaReady = true,
+                voiceNote = "Mika speaks English. Other languages use the phone voice.",
+                detectedLanguageLabel = "Auto · Español",
+            ),
+            onStartStop = {},
+            onPickMine = {},
+            onPickTheir = {},
+            onPickVoice = {},
             onCycleMode = {},
             onTestVoice = {},
             onFixVoice = {},

@@ -13,6 +13,7 @@ object ConversationLogic {
         myLanguage: AppLanguage,
         partnerLanguage: AppLanguage,
         detectedCode: String?,
+        theirOverride: AppLanguage? = null,
     ): TranslationDecision {
         val detected = Languages.known(detectedCode)
         val spoken = detected ?: myLanguage
@@ -21,10 +22,11 @@ object ConversationLogic {
         } else {
             partnerLanguage
         }
+        val locked = theirOverride?.takeIf { it.code != myLanguage.code }
         return if (spoken.code == myLanguage.code) {
             TranslationDecision(
                 source = myLanguage,
-                target = partner,
+                target = locked ?: partner,
                 spokenLanguageCode = myLanguage.code,
                 partnerLanguage = partner,
                 turn = ConversationTurn.YOU,

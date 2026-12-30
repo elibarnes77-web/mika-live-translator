@@ -12,6 +12,8 @@ import java.nio.LongBuffer
 class LingalaTts(private val pack: LingalaPack) {
     private var session: OrtSession? = null
     @Volatile private var track: AudioTrack? = null
+    @Volatile var isPlaying: Boolean = false
+        private set
 
     fun ready(): Boolean = pack.speakReady()
 
@@ -32,6 +34,7 @@ class LingalaTts(private val pack: LingalaPack) {
     }
 
     fun stop() {
+        isPlaying = false
         track?.pause()
         track?.flush()
         track?.release()
@@ -72,6 +75,7 @@ class LingalaTts(private val pack: LingalaPack) {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
         track = player
+        isPlaying = true
         player.write(pcm, 0, pcm.size)
         player.play()
         val durationMs = (pcm.size * 1000L) / SAMPLE_RATE
@@ -83,6 +87,7 @@ class LingalaTts(private val pack: LingalaPack) {
             player.stop()
             player.release()
             track = null
+            isPlaying = false
         }
     }
 

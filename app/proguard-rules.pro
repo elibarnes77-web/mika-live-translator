@@ -8,3 +8,7 @@
 # ONNX Runtime is loaded only after the optional Lingala pack is downloaded.
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+
+# Mika's voice is imported at runtime. JNI looks up this exact class name.
+-keep class io.lumavoice.soft.Speech { *; }
+-keep class io.lumavoice.soft.** { *; }

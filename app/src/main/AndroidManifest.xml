@@ -29,6 +29,7 @@
         <intent>
             <action android:name="android.settings.VOICE_INPUT_SETTINGS" />
         </intent>
+        <package android:name="com.realmforge.eli" />
     </queries>
 
     <application
