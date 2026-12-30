@@ -42,7 +42,7 @@ fun AboutScreen(onBack: () -> Unit) {
             TextButton(onClick = onBack) { Text("Back", color = Color(0xFF3DDCFF)) }
             Text("ABOUT", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
-        Text("Live Translator 2.1.1", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text("Live Translator 2.1.2", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         Spacer(Modifier.height(8.dp))
         ABOUT_LINES.forEach { line ->
             Text(line, color = Color(0xFFD5DCF0), fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))

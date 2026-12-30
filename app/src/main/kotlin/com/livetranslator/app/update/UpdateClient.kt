@@ -19,7 +19,7 @@ data class ReleaseUpdate(
 
 object UpdateClient {
     const val LATEST = "https://api.github.com/repos/elibarnes77-web/mika-live-translator/releases/latest"
-    const val USER_AGENT = "LiveTranslator/2.1.1"
+    const val USER_AGENT = "LiveTranslator/2.1.2"
     private const val MAX_ATTEMPTS = 7
 
     fun fetchLatest(): ReleaseUpdate? {
@@ -53,14 +53,19 @@ object UpdateClient {
         update: ReleaseUpdate,
         destination: File,
         onProgress: (Long, Long) -> Unit,
+        cancelled: () -> Boolean = { false },
     ) {
         destination.parentFile?.mkdirs()
         var lastError: Exception? = null
         repeat(MAX_ATTEMPTS) { attempt ->
+            if (cancelled()) throw UpdateCancelledException()
             try {
-                downloadOnce(update, destination, onProgress)
+                downloadOnce(update, destination, onProgress, cancelled)
+                if (cancelled()) throw UpdateCancelledException()
                 verify(update, destination)
                 return
+            } catch (error: UpdateCancelledException) {
+                throw error
             } catch (error: UpdateDownloadException) {
                 if (error.message == UpdateMessages.CHECKSUM || error.message == UpdateMessages.SPACE) {
                     throw error
@@ -73,6 +78,7 @@ object UpdateClient {
                 Thread.sleep(UpdateMessages.backoffMs(attempt))
             }
         }
+        if (cancelled()) throw UpdateCancelledException()
         throw UpdateDownloadException(UpdateMessages.friendly(lastError))
     }
 
@@ -114,6 +120,7 @@ object UpdateClient {
         update: ReleaseUpdate,
         destination: File,
         onProgress: (Long, Long) -> Unit,
+        cancelled: () -> Boolean,
     ) {
         if (destination.isFile && update.apkSize > 0L && destination.length() == update.apkSize) {
             onProgress(destination.length(), update.apkSize)
@@ -161,6 +168,7 @@ object UpdateClient {
                     var copied = offset
                     var lastNotice = 0L
                     while (true) {
+                        if (cancelled()) throw UpdateCancelledException()
                         val read = input.read(buffer)
                         if (read <= 0) break
                         output.write(buffer, 0, read)

@@ -178,6 +178,7 @@ class MainActivity : ComponentActivity() {
                             onToggleRepeatEnglish = { viewModel.setRepeatEnglish(!state.repeatEnglish) },
                             onAbout = { showAbout = true },
                             onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+                            updateKind = update.kind,
                             updateTitle = update.title,
                             updateNotes = update.notes,
                             updateProgress = update.progress,
@@ -203,6 +204,21 @@ class MainActivity : ComponentActivity() {
                             onDownloadInBrowser = {
                                 val url = update.browserUrl ?: return@TranslatorScreen
                                 startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                            },
+                            onDismissUpdate = viewModel::dismissUpdateDialog,
+                            onCancelUpdate = viewModel::cancelUpdateDownload,
+                            onHideUpdate = viewModel::hideUpdateDialog,
+                            onRetryUpdate = {
+                                if (update.browserUrl?.endsWith(".apk") == true &&
+                                    Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(
+                                        this,
+                                        Manifest.permission.POST_NOTIFICATIONS,
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                viewModel.retryUpdate()
                             },
                         )
                     }

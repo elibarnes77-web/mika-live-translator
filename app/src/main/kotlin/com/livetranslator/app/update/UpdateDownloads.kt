@@ -79,6 +79,21 @@ object UpdateDownloads {
         _state.value = snapshot
     }
 
+    fun cancel(context: Context) {
+        val app = context.applicationContext
+        val store = UpdateDownloadStore(app)
+        val snap = store.snapshot()
+        if (snap.downloadId >= 0L) {
+            app.getSystemService(DownloadManager::class.java)?.remove(snap.downloadId)
+        }
+        store.markIdle()
+        _state.value = store.snapshot()
+        UpdateDownloadService.stop(app)
+    }
+
+    fun isCancelled(context: Context): Boolean =
+        UpdateDownloadStore(context).snapshot().phase == UpdateDownloadSnapshot.PHASE_IDLE
+
     private fun enqueueDownloadManager(
         context: Context,
         store: UpdateDownloadStore,
@@ -126,8 +141,10 @@ object UpdateDownloads {
             startFallback(context, store, snap.release ?: return)
             return
         }
+        if (store.snapshot().phase == UpdateDownloadSnapshot.PHASE_IDLE) return
         val cursor = manager.query(DownloadManager.Query().setFilterById(snap.downloadId))
         cursor.use { rows ->
+            if (store.snapshot().phase == UpdateDownloadSnapshot.PHASE_IDLE) return
             if (rows == null || !rows.moveToFirst()) {
                 if (!snap.usedFallback) startFallback(context, store, snap.release ?: return)
                 return
@@ -207,10 +224,14 @@ object UpdateDownloads {
             )
             _state.value = store.snapshot()
             try {
+                if (store.snapshot().phase == UpdateDownloadSnapshot.PHASE_IDLE) return@execute
                 UpdateClient.verify(update, file)
+                if (store.snapshot().phase == UpdateDownloadSnapshot.PHASE_IDLE) return@execute
                 store.markReady(file.absolutePath)
             } catch (error: Exception) {
-                store.markFailed(UpdateMessages.friendly(error))
+                if (store.snapshot().phase != UpdateDownloadSnapshot.PHASE_IDLE) {
+                    store.markFailed(UpdateMessages.friendly(error))
+                }
             }
             _state.value = store.snapshot()
             verifying.set(false)

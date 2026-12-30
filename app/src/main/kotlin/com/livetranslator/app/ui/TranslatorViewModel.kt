@@ -26,6 +26,8 @@ import com.livetranslator.app.session.TranslatorUiState
 import com.livetranslator.app.update.AppVersions
 import com.livetranslator.app.update.ReleaseUpdate
 import com.livetranslator.app.update.UpdateClient
+import com.livetranslator.app.update.UpdateDialogKind
+import com.livetranslator.app.update.UpdateDialogSpec
 import com.livetranslator.app.update.UpdateDownloadSnapshot
 import com.livetranslator.app.update.UpdateDownloads
 import com.livetranslator.app.update.UpdateMessages
@@ -38,6 +40,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 data class UpdateUi(
+    val kind: UpdateDialogKind? = null,
     val title: String? = null,
     val notes: String? = null,
     val progress: String? = null,
@@ -46,7 +49,10 @@ data class UpdateUi(
     val failed: Boolean = false,
     val downloading: Boolean = false,
     val browserUrl: String? = null,
-)
+) {
+    val spec: UpdateDialogSpec?
+        get() = kind?.let { UpdateDialogSpec.of(it) }
+}
 
 class TranslatorViewModel(application: Application) : AndroidViewModel(application) {
     private val session = (application as LiveTranslatorApp).session
@@ -64,6 +70,8 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _update = MutableStateFlow(UpdateUi())
     val update: StateFlow<UpdateUi> = _update
     private var pending: ReleaseUpdate? = null
+    private var checkGeneration = 0
+    private var dialogHidden = false
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -100,42 +108,110 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun checkForUpdates(manual: Boolean) {
+        val generation = if (manual) {
+            dialogHidden = false
+            checkGeneration += 1
+            _update.value = UpdateUi(
+                kind = UpdateDialogKind.CHECKING,
+                title = UpdateDialogSpec.of(UpdateDialogKind.CHECKING).title,
+                progress = "Checking for updates…",
+            )
+            checkGeneration
+        } else {
+            checkGeneration
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             if (!manual && now - prefs.lastUpdateCheckMs() < DAY_MS) return@launch
             val release = try {
                 UpdateClient.fetchLatest()
             } catch (_: Exception) {
-                // Offline or GitHub unreachable: stay quiet and try again next launch.
+                // Offline or GitHub unreachable: stay quiet on the startup check.
+                if (manual && generation == checkGeneration) {
+                    _update.value = UpdateUi(
+                        kind = UpdateDialogKind.ERROR,
+                        title = "Could not check for updates",
+                        progress = "Check the connection and try again.",
+                        failed = true,
+                        browserUrl = RELEASES_PAGE,
+                    )
+                }
                 return@launch
             }
             prefs.saveUpdateCheckMs(now)
+            if (manual && generation != checkGeneration) return@launch
             if (release == null) {
                 if (manual) {
-                    _update.value = UpdateUi(progress = null, title = null)
+                    _update.value = UpdateUi(
+                        kind = UpdateDialogKind.ERROR,
+                        title = "Could not check for updates",
+                        progress = "The update server did not send a release. Try again later.",
+                        failed = true,
+                        browserUrl = RELEASES_PAGE,
+                    )
                 }
                 return@launch
             }
             val local = packageVersion()
-            if (!AppVersions.isNewer(release.tag, local)) {
-                if (manual) _update.value = UpdateUi(title = "You have the latest version")
+            val newer = AppVersions.isNewer(release.tag, local)
+            if (!UpdateDialogSpec.showsDialog(manual, newer)) {
+                return@launch
+            }
+            if (!newer) {
+                _update.value = UpdateUi(
+                    kind = UpdateDialogKind.UP_TO_DATE,
+                    title = "You have the latest version",
+                )
                 return@launch
             }
             val download = UpdateDownloads.state.value
             if (download.phase == UpdateDownloadSnapshot.PHASE_DOWNLOADING ||
                 download.phase == UpdateDownloadSnapshot.PHASE_VERIFYING ||
-                download.phase == UpdateDownloadSnapshot.PHASE_READY
+                download.phase == UpdateDownloadSnapshot.PHASE_READY ||
+                download.phase == UpdateDownloadSnapshot.PHASE_FAILED
             ) {
                 pending = download.release ?: release
+                dialogHidden = false
                 applyDownload(download)
                 return@launch
             }
             pending = release
             _update.value = UpdateUi(
+                kind = UpdateDialogKind.AVAILABLE,
                 title = "Update available",
                 notes = release.notes.ifBlank { release.tag },
                 browserUrl = release.apkUrl,
             )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        when (_update.value.kind) {
+            UpdateDialogKind.CHECKING -> {
+                checkGeneration += 1
+                _update.value = UpdateUi()
+            }
+            UpdateDialogKind.DOWNLOADING -> hideUpdateDialog()
+            else -> _update.value = UpdateUi()
+        }
+    }
+
+    fun hideUpdateDialog() {
+        dialogHidden = true
+        _update.value = UpdateUi()
+    }
+
+    fun cancelUpdateDownload() {
+        UpdateDownloads.cancel(getApplication())
+        dialogHidden = false
+        _update.value = UpdateUi()
+    }
+
+    fun retryUpdate() {
+        if (pending != null || UpdateDownloads.state.value.release != null) {
+            downloadUpdate()
+        } else {
+            checkForUpdates(manual = true)
         }
     }
 
@@ -162,20 +238,33 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
         val release = snapshot.release ?: return
         if (snapshot.phase == UpdateDownloadSnapshot.PHASE_IDLE) return
         pending = release
+        val downloading = snapshot.phase == UpdateDownloadSnapshot.PHASE_DOWNLOADING ||
+            snapshot.phase == UpdateDownloadSnapshot.PHASE_VERIFYING
+        if (dialogHidden && downloading) return
+        if (snapshot.phase == UpdateDownloadSnapshot.PHASE_READY ||
+            snapshot.phase == UpdateDownloadSnapshot.PHASE_FAILED
+        ) {
+            dialogHidden = false
+        }
         val fraction = if (snapshot.total > 0L) {
             (snapshot.copied.toFloat() / snapshot.total.toFloat()).coerceIn(0f, 1f)
         } else {
             null
         }
+        val kind = when (snapshot.phase) {
+            UpdateDownloadSnapshot.PHASE_FAILED -> UpdateDialogKind.ERROR
+            UpdateDownloadSnapshot.PHASE_READY -> UpdateDialogKind.READY
+            else -> UpdateDialogKind.DOWNLOADING
+        }
         _update.value = UpdateUi(
+            kind = kind,
             title = "Update available",
             notes = release.notes.ifBlank { release.tag },
             progress = snapshot.message,
             progressFraction = if (snapshot.phase == UpdateDownloadSnapshot.PHASE_DOWNLOADING) fraction else null,
             readyApk = snapshot.readyPath,
             failed = snapshot.phase == UpdateDownloadSnapshot.PHASE_FAILED,
-            downloading = snapshot.phase == UpdateDownloadSnapshot.PHASE_DOWNLOADING ||
-                snapshot.phase == UpdateDownloadSnapshot.PHASE_VERIFYING,
+            downloading = downloading,
             browserUrl = release.apkUrl,
         )
     }
@@ -260,5 +349,6 @@ class TranslatorViewModel(application: Application) : AndroidViewModel(applicati
 
     companion object {
         private const val DAY_MS = 24L * 60L * 60L * 1000L
+        private const val RELEASES_PAGE = "https://github.com/elibarnes77-web/mika-live-translator/releases/latest"
     }
 }

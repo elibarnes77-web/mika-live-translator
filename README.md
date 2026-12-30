@@ -19,7 +19,7 @@ The download is large because the speech and translation models are inside the A
 ## Install
 
 1. Open [the latest release](https://github.com/elibarnes77-web/mika-live-translator/releases/latest) on the phone.
-2. Download `LiveTranslator-2.1.1.apk`. The matching `.sha256` file is the checksum, if you want to verify the download.
+2. Download `LiveTranslator-2.1.2.apk`. The matching `.sha256` file is the checksum, if you want to verify the download.
 3. Open the APK. If Android asks, allow installs from that browser or Files app.
 4. Tap **Install**. Version 2.1 installs over Live Translator 1.0 through 2.0.
 5. Allow the microphone. The first open prepares the offline models. Then tap **Mic** and talk.

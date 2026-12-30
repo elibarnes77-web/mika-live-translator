@@ -56,12 +56,17 @@ class UpdateDownloadService : Service() {
         }
         val destination = store.destinationFile(release.apkName)
         try {
-            UpdateClient.download(release, destination) { copied, total ->
-                val label = UpdateMessages.downloadingLabel(copied, total)
-                store.saveProgress(UpdateDownloadSnapshot.PHASE_DOWNLOADING, copied, total, label, -1L)
-                UpdateDownloads.publish(store.snapshot())
-                notifyProgress(label, copied, total)
-            }
+            UpdateClient.download(
+                release,
+                destination,
+                onProgress = { copied, total ->
+                    val label = UpdateMessages.downloadingLabel(copied, total)
+                    store.saveProgress(UpdateDownloadSnapshot.PHASE_DOWNLOADING, copied, total, label, -1L)
+                    UpdateDownloads.publish(store.snapshot())
+                    notifyProgress(label, copied, total)
+                },
+                cancelled = { UpdateDownloads.isCancelled(this) },
+            )
             store.saveProgress(
                 UpdateDownloadSnapshot.PHASE_VERIFYING,
                 destination.length(),
@@ -75,13 +80,21 @@ class UpdateDownloadService : Service() {
             store.markReady(destination.absolutePath)
             UpdateDownloads.publish(store.snapshot())
             notifyProgress(UpdateMessages.READY, destination.length(), release.apkSize)
-        } catch (error: Exception) {
-            store.markFailed(UpdateMessages.friendly(error))
+        } catch (_: com.livetranslator.app.update.UpdateCancelledException) {
+            store.markIdle()
             UpdateDownloads.publish(store.snapshot())
-            notifyProgress(store.snapshot().message ?: UpdateMessages.GENERIC, 0L, 0L)
+        } catch (error: Exception) {
+            if (UpdateDownloads.isCancelled(this)) {
+                store.markIdle()
+                UpdateDownloads.publish(store.snapshot())
+            } else {
+                store.markFailed(UpdateMessages.friendly(error))
+                UpdateDownloads.publish(store.snapshot())
+                notifyProgress(store.snapshot().message ?: UpdateMessages.GENERIC, 0L, 0L)
+            }
         } finally {
             running.set(false)
-            stopForeground(STOP_FOREGROUND_DETACH)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
@@ -141,6 +154,10 @@ class UpdateDownloadService : Service() {
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, UpdateDownloadService::class.java))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, UpdateDownloadService::class.java))
         }
     }
 }

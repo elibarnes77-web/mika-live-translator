@@ -95,6 +95,16 @@ class UpdateDownloadStore(context: Context) {
         prefs.edit().putLong(KEY_DOWNLOAD_ID, -1L).apply()
     }
 
+    fun markIdle() {
+        prefs.edit()
+            .putString(KEY_PHASE, UpdateDownloadSnapshot.PHASE_IDLE)
+            .putString(KEY_MESSAGE, null)
+            .putString(KEY_READY, null)
+            .putLong(KEY_DOWNLOAD_ID, -1L)
+            .putBoolean(KEY_FALLBACK, false)
+            .apply()
+    }
+
     fun destinationDir(): File {
         val external = app.getExternalFilesDir(null)
         val root = external ?: app.filesDir

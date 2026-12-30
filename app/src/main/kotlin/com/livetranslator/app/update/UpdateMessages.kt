@@ -71,3 +71,5 @@ object UpdateMessages {
 }
 
 class UpdateDownloadException(message: String) : Exception(message)
+
+class UpdateCancelledException : Exception("cancelled")

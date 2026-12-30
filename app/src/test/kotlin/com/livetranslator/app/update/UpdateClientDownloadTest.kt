@@ -57,7 +57,7 @@ class UpdateClientDownloadTest {
                 apkSize = payload.size.toLong(),
             )
             val destination = File(dir, "app.apk")
-            UpdateClient.download(update, destination) { _, _ -> }
+            UpdateClient.download(update, destination, onProgress = { _, _ -> })
             assertTrue(destination.isFile)
             assertEquals(payload.size.toLong(), destination.length())
             assertArrayEquals(payload, destination.readBytes())

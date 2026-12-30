@@ -36,14 +36,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.livetranslator.app.update.UpdateDialogKind
+import com.livetranslator.app.update.UpdateDialogSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +112,7 @@ fun TranslatorScreen(
     onToggleRepeatEnglish: () -> Unit = {},
     onAbout: () -> Unit = {},
     onCheckUpdates: () -> Unit = {},
+    updateKind: UpdateDialogKind? = null,
     updateTitle: String? = null,
     updateNotes: String? = null,
     updateProgress: String? = null,
@@ -113,6 +122,10 @@ fun TranslatorScreen(
     updateBrowserUrl: String? = null,
     onDownloadUpdate: () -> Unit = {},
     onDownloadInBrowser: () -> Unit = {},
+    onDismissUpdate: () -> Unit = {},
+    onCancelUpdate: () -> Unit = {},
+    onHideUpdate: () -> Unit = {},
+    onRetryUpdate: () -> Unit = {},
 ) {
     var pickingMine by remember { mutableStateOf(false) }
     var pickingTheir by remember { mutableStateOf(false) }
@@ -276,9 +289,10 @@ fun TranslatorScreen(
             },
         )
     }
-    if (updateTitle != null) {
+    if (updateKind != null) {
         UpdateDialog(
-            title = updateTitle,
+            kind = updateKind,
+            title = updateTitle ?: UpdateDialogSpec.of(updateKind).title,
             notes = updateNotes,
             progress = updateProgress,
             progressFraction = updateProgressFraction,
@@ -287,6 +301,10 @@ fun TranslatorScreen(
             browserUrl = updateBrowserUrl,
             onDownload = onDownloadUpdate,
             onDownloadInBrowser = onDownloadInBrowser,
+            onDismiss = onDismissUpdate,
+            onCancel = onCancelUpdate,
+            onHide = onHideUpdate,
+            onRetry = onRetryUpdate,
         )
     }
     if (typing) {
@@ -668,8 +686,10 @@ private fun TheirLanguageDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UpdateDialog(
+    kind: UpdateDialogKind,
     title: String,
     notes: String?,
     progress: String?,
@@ -679,15 +699,37 @@ private fun UpdateDialog(
     browserUrl: String?,
     onDownload: () -> Unit,
     onDownloadInBrowser: () -> Unit,
+    onDismiss: () -> Unit,
+    onCancel: () -> Unit,
+    onHide: () -> Unit,
+    onRetry: () -> Unit,
 ) {
-    val ready = progress == "Ready to install"
-    AlertDialog(
-        modifier = dialogInsets(),
-        onDismissRequest = {},
-        title = { Text(title) },
-        text = {
-            Column {
-                if (!notes.isNullOrBlank()) {
+    val spec = UpdateDialogSpec.of(kind)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = spec.dismissible,
+            dismissOnClickOutside = spec.dismissible,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Surface(
+            modifier = dialogInsets().fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFF152038),
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Spacer(Modifier.height(12.dp))
+                if (kind == UpdateDialogKind.CHECKING) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        color = Color(0xFF3DDCFF),
+                        strokeWidth = 3.dp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (!notes.isNullOrBlank() && kind != UpdateDialogKind.UP_TO_DATE && kind != UpdateDialogKind.CHECKING) {
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -720,28 +762,30 @@ private fun UpdateDialog(
                         )
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    spec.buttons.forEach { label ->
+                        if (label == "Download in browser" && browserUrl.isNullOrBlank()) return@forEach
+                        TextButton(
+                            onClick = {
+                                when (label) {
+                                    "Download update", "Install update" -> onDownload()
+                                    "Retry" -> onRetry()
+                                    "Download in browser" -> onDownloadInBrowser()
+                                    "Cancel" -> if (kind == UpdateDialogKind.DOWNLOADING) onCancel() else onDismiss()
+                                    "Hide" -> onHide()
+                                    else -> onDismiss()
+                                }
+                            },
+                        ) { Text(label) }
+                    }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDownload, enabled = !downloading) {
-                Text(
-                    when {
-                        ready -> "Install update"
-                        failed -> "Retry"
-                        downloading -> "Downloading…"
-                        else -> "Download update"
-                    },
-                )
-            }
-        },
-        dismissButton = if (failed && !browserUrl.isNullOrBlank()) {
-            {
-                TextButton(onClick = onDownloadInBrowser) { Text("Download in browser") }
-            }
-        } else {
-            null
-        },
-    )
+        }
+    }
 }
 
 @Composable
